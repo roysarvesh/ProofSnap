@@ -1,0 +1,11 @@
+{
+  "name": "six-seat-team",
+  "displayName": "Six-Seat Bot Team",
+  "version": "1.0.0",
+  "description": "Structured 6-seat agent team (Chief, Ops, Checker, 2 Specialists, Misc) with board-driven handoffs, proof-before-done verification, undo-cost gates, and token-leak guardrails.",
+  "suggestedPrompts": [
+    "Route this task through Chief and put it on the board",
+    "Run an Ops board sweep and check for blocked or stale cards",
+    "Run a 15-minute cost and routine leak audit on my setup"
+  ]
+}

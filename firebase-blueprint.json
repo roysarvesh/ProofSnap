@@ -1,0 +1,353 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user account profile containing role and contact metadata. Restricted strictly to account owner and admin.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "minLength": 3, "maxLength": 254 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["landlord", "tenant", "property_manager", "admin"] },
+        "organization": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "role", "createdAt", "updatedAt"]
+    },
+    "Property": {
+      "title": "Property",
+      "description": "Rental property managed on ProofSnap 2.0 with authorized landlord, manager, and tenant access boundaries.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "address": { "type": "string", "minLength": 3, "maxLength": 300 },
+        "unitNumber": { "type": "string", "maxLength": 40 },
+        "propertyType": { "type": "string", "enum": ["apartment", "house", "condo", "townhouse", "commercial"] },
+        "coverImageUrl": { "type": "string", "maxLength": 512 },
+        "managerIds": { "type": "array" },
+        "tenantIds": { "type": "array" },
+        "tenantEmails": { "type": "array" },
+        "participantIds": { "type": "array" },
+        "isDemo": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "name", "address", "propertyType", "managerIds", "tenantIds", "tenantEmails", "participantIds", "isDemo", "createdAt", "updatedAt"]
+    },
+    "Room": {
+      "title": "Room",
+      "description": "Room and fixture inventory belonging to a rental property.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "propertyId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "participantIds": { "type": "array" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "roomType": { "type": "string", "enum": ["living_room", "kitchen", "bedroom", "bathroom", "hallway", "balcony", "exterior", "utility"] },
+        "description": { "type": "string", "maxLength": 600 },
+        "fixtures": { "type": "array" },
+        "checklistItems": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "propertyId", "ownerId", "participantIds", "name", "roomType", "fixtures", "checklistItems", "createdAt", "updatedAt"]
+    },
+    "Inspection": {
+      "title": "Inspection",
+      "description": "Lifecycle inspection event (move-in, periodic, maintenance, move-out) with review, acknowledgement, and terminal finalization lock.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "propertyId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "participantIds": { "type": "array" },
+        "type": { "type": "string", "enum": ["move_in", "periodic", "maintenance", "move_out"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "baselineInspectionId": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["draft", "in_progress", "analyzing", "pending_review", "disputed", "finalized"] },
+        "version": { "type": "integer" },
+        "landlordSignedBy": { "type": "string", "maxLength": 128 },
+        "landlordSignedAt": { "type": "string", "maxLength": 64 },
+        "tenantSignedBy": { "type": "string", "maxLength": 128 },
+        "tenantSignedAt": { "type": "string", "maxLength": 64 },
+        "verifiedEventAt": { "type": "string", "maxLength": 64 },
+        "summary": { "type": "string", "maxLength": 2000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "propertyId", "ownerId", "createdBy", "participantIds", "type", "title", "status", "version", "createdAt", "updatedAt"]
+    },
+    "InspectionImage": {
+      "title": "InspectionImage",
+      "description": "Immutable photographic evidence metadata record with SHA-256 hash, server upload time, and capture quality metrics.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "propertyId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "inspectionId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "roomId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uploadedBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "participantIds": { "type": "array" },
+        "surfaceTag": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "viewpointLabel": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "fileUrl": { "type": "string", "minLength": 1, "maxLength": 1024 },
+        "storageKey": { "type": "string", "minLength": 1, "maxLength": 512 },
+        "sha256": { "type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[a-f0-9]{64}$" },
+        "dHash": { "type": "string", "maxLength": 64 },
+        "mimeType": { "type": "string", "enum": ["image/jpeg", "image/png", "image/webp"] },
+        "fileSizeBytes": { "type": "integer" },
+        "width": { "type": "integer" },
+        "height": { "type": "integer" },
+        "clientCapturedAt": { "type": "string", "maxLength": 64 },
+        "serverUploadedAt": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "qualityStatus": { "type": "string", "enum": ["pass", "warn", "retake_required"] },
+        "qualityScore": { "type": "number" },
+        "blurVariance": { "type": "number" },
+        "brightnessMean": { "type": "number" },
+        "qualityNotes": { "type": "string", "maxLength": 500 },
+        "isDuplicate": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "propertyId", "inspectionId", "roomId", "ownerId", "uploadedBy", "participantIds", "surfaceTag", "viewpointLabel", "fileUrl", "storageKey", "sha256", "mimeType", "fileSizeBytes", "width", "height", "serverUploadedAt", "qualityStatus", "qualityScore", "isDuplicate", "createdAt"]
+    },
+    "VisualFinding": {
+      "title": "VisualFinding",
+      "description": "Structured condition finding comparing baseline and current room imagery with confidence, audit verification, and human review state.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "propertyId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "inspectionId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "roomId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "participantIds": { "type": "array" },
+        "baselineImageId": { "type": "string", "maxLength": 128 },
+        "currentImageId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "heatmapUrl": { "type": "string", "maxLength": 1024 },
+        "classification": { "type": "string", "enum": ["NEW_DAMAGE", "EXISTING_DAMAGE", "NORMAL_WEAR", "CLEANLINESS_ISSUE", "MISSING_ITEM", "FIXTURE_CHANGE", "NO_SIGNIFICANT_CHANGE", "UNCERTAIN"] },
+        "surface": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "observation": { "type": "string", "minLength": 1, "maxLength": 1200 },
+        "uncertaintyNote": { "type": "string", "maxLength": 600 },
+        "confidence": { "type": "number" },
+        "ssimScore": { "type": "number" },
+        "alignmentStatus": { "type": "string", "enum": ["aligned", "shifted", "unalignable"] },
+        "regions": { "type": "array" },
+        "auditStatus": { "type": "string", "enum": ["pass", "flagged", "fail"] },
+        "auditNotes": { "type": "string", "maxLength": 600 },
+        "reviewStatus": { "type": "string", "enum": ["pending", "accepted", "disputed", "resolved"] },
+        "reviewedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "propertyId", "inspectionId", "roomId", "ownerId", "participantIds", "currentImageId", "classification", "surface", "observation", "confidence", "ssimScore", "alignmentStatus", "auditStatus", "reviewStatus", "createdAt", "updatedAt"]
+    },
+    "EvidenceRecord": {
+      "title": "EvidenceRecord",
+      "description": "Append-only cryptographic integrity manifest snapshotting finalized inspection hashes and image identifiers.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "propertyId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "inspectionId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "sealedBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "participantIds": { "type": "array" },
+        "manifestSha256": { "type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[a-f0-9]{64}$" },
+        "imageCount": { "type": "integer" },
+        "findingCount": { "type": "integer" },
+        "version": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "propertyId", "inspectionId", "ownerId", "sealedBy", "participantIds", "manifestSha256", "imageCount", "findingCount", "version", "createdAt"]
+    },
+    "AgentRun": {
+      "title": "AgentRun",
+      "description": "Six-seat inspection orchestration run tracking board status, seat progress, timing, retries, and model used.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "propertyId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "inspectionId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "triggeredBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "participantIds": { "type": "array" },
+        "boardStatus": { "type": "string", "enum": ["Todo", "Working", "Blocked", "Ready for Review", "Done"] },
+        "modelUsed": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "totalDurationMs": { "type": "integer" },
+        "geminiCallsCount": { "type": "integer" },
+        "retryCount": { "type": "integer" },
+        "seatStatuses": { "type": "object" },
+        "summary": { "type": "string", "maxLength": 1200 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "propertyId", "inspectionId", "ownerId", "triggeredBy", "participantIds", "boardStatus", "modelUsed", "totalDurationMs", "geminiCallsCount", "retryCount", "createdAt", "updatedAt"]
+    },
+    "AgentEvent": {
+      "title": "AgentEvent",
+      "description": "Append-only structured 7-field handoff and seat execution record emitted during an AgentRun.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "runId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "propertyId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "inspectionId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "participantIds": { "type": "array" },
+        "seat": { "type": "string", "enum": ["inspection_coordinator", "capture_quality", "visual_analysis", "condition_classification", "evidence_auditor", "report_verification"] },
+        "task": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "status": { "type": "string", "enum": ["Todo", "Working", "Blocked", "Ready for Review", "Done", "Failed"] },
+        "durationMs": { "type": "integer" },
+        "retries": { "type": "integer" },
+        "outputSummary": { "type": "string", "maxLength": 1000 },
+        "errorDetail": { "type": "string", "maxLength": 500 },
+        "handoffTo": { "type": "string", "maxLength": 80 },
+        "nextGate": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "runId", "propertyId", "inspectionId", "ownerId", "actorUid", "participantIds", "seat", "task", "status", "durationMs", "retries", "outputSummary", "createdAt"]
+    },
+    "Comment": {
+      "title": "Comment",
+      "description": "Tenant, landlord, or property manager comment anchored to an inspection or specific visual finding.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "propertyId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "inspectionId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "findingId": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "authorRole": { "type": "string", "enum": ["landlord", "tenant", "property_manager", "admin"] },
+        "participantIds": { "type": "array" },
+        "body": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "propertyId", "inspectionId", "ownerId", "authorId", "authorName", "authorRole", "participantIds", "body", "createdAt"]
+    },
+    "Dispute": {
+      "title": "Dispute",
+      "description": "Structured disagreement record raised on a visual finding by a landlord or tenant, tracking resolution without erasing original observations.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "propertyId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "inspectionId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "findingId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "raisedBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "raisedByRole": { "type": "string", "enum": ["landlord", "tenant", "property_manager", "admin"] },
+        "participantIds": { "type": "array" },
+        "reason": { "type": "string", "minLength": 5, "maxLength": 1500 },
+        "status": { "type": "string", "enum": ["open", "under_review", "resolved"] },
+        "resolutionNote": { "type": "string", "maxLength": 1500 },
+        "resolvedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "propertyId", "inspectionId", "findingId", "ownerId", "raisedBy", "raisedByRole", "participantIds", "reason", "status", "createdAt", "updatedAt"]
+    },
+    "Report": {
+      "title": "Report",
+      "description": "Verified inspection PDF report metadata with cryptographic checksum and expiring share link support.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "propertyId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "inspectionId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "generatedBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "participantIds": { "type": "array" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "verificationStatus": { "type": "string", "enum": ["verified", "flagged"] },
+        "pdfSha256": { "type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[a-f0-9]{64}$" },
+        "downloadUrl": { "type": "string", "minLength": 1, "maxLength": 1024 },
+        "shareExpiresAt": { "type": "string", "maxLength": 64 },
+        "unresolvedCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "propertyId", "inspectionId", "ownerId", "generatedBy", "participantIds", "title", "verificationStatus", "pdfSha256", "downloadUrl", "unresolvedCount", "createdAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Append-only security and evidence integrity audit trail across all lifecycle events.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "propertyId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "inspectionId": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "participantIds": { "type": "array" },
+        "action": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "entityType": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "entityId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 600 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "propertyId", "ownerId", "actorUid", "participantIds", "action", "entityType", "entityId", "summary", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user account profiles restricted to owner and admin."
+    },
+    "/properties/{propertyId}": {
+      "schema": { "$ref": "#/entities/Property" },
+      "description": "Rental properties with owner, manager, and tenant access lists."
+    },
+    "/rooms/{roomId}": {
+      "schema": { "$ref": "#/entities/Room" },
+      "description": "Room definitions, fixtures, and capture checklists scoped to a property."
+    },
+    "/inspections/{inspectionId}": {
+      "schema": { "$ref": "#/entities/Inspection" },
+      "description": "Move-in, periodic, maintenance, and move-out inspection sessions."
+    },
+    "/inspection_images/{imageId}": {
+      "schema": { "$ref": "#/entities/InspectionImage" },
+      "description": "Append-only photographic evidence metadata with SHA-256 hashes and quality metrics."
+    },
+    "/visual_findings/{findingId}": {
+      "schema": { "$ref": "#/entities/VisualFinding" },
+      "description": "Structured before-and-after visual analysis findings and human review status."
+    },
+    "/evidence_records/{recordId}": {
+      "schema": { "$ref": "#/entities/EvidenceRecord" },
+      "description": "Immutable sealed evidence manifests for finalized inspections."
+    },
+    "/agent_runs/{runId}": {
+      "schema": { "$ref": "#/entities/AgentRun" },
+      "description": "Six-seat inspection orchestration run state and performance metrics."
+    },
+    "/agent_events/{eventId}": {
+      "schema": { "$ref": "#/entities/AgentEvent" },
+      "description": "Append-only per-seat execution decisions and 7-field structured handoffs."
+    },
+    "/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/Comment" },
+      "description": "Append-only landlord, manager, and tenant discussion comments."
+    },
+    "/disputes/{disputeId}": {
+      "schema": { "$ref": "#/entities/Dispute" },
+      "description": "Disputed findings raised during collaborative inspection review."
+    },
+    "/reports/{reportId}": {
+      "schema": { "$ref": "#/entities/Report" },
+      "description": "Generated and independently verified PDF inspection reports."
+    },
+    "/audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Append-only audit trail recording evidence uploads, reviews, signatures, and sealing."
+    }
+  }
+}

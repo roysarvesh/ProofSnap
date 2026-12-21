@@ -1,0 +1,10 @@
+{
+  "name": "ProofSnap 2.0",
+  "description": "AI-powered rental property evidence intelligence platform for neutral move-in, periodic, and move-out inspections, visual comparison, six-seat agent orchestration, and verifiable PDF reports.",
+  "requestFramePermissions": [
+    "camera"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

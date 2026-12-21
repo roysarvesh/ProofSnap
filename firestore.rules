@@ -1,0 +1,828 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Pillar 0: Global default-deny catch-all safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------------------------------------------------------
+    // Global Hardened Primitives
+    // ---------------------------------------------------------
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerified()
+        && request.auth.token.email == 'sarveshkumarroy007@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin()
+        || (isVerified() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    function isNonEmptyString(val, maxLen) {
+      return val is string && val.size() >= 1 && val.size() <= maxLen;
+    }
+
+    function isOptionalString(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isBoundedStringList(val, maxLen) {
+      return val is list && val.size() <= maxLen && (val.size() == 0 || (val[0] is string && val[0].size() <= 254));
+    }
+
+    function isValidSha256(val) {
+      return val is string && val.size() == 64 && val.matches('^[a-f0-9]{64}$');
+    }
+
+    function propertyExists(propertyId) {
+      return exists(/databases/$(database)/documents/properties/$(propertyId));
+    }
+
+    function getProperty(propertyId) {
+      return get(/databases/$(database)/documents/properties/$(propertyId)).data;
+    }
+
+    function isPropertyOwnerOrManager(propertyId) {
+      let prop = getProperty(propertyId);
+      return prop.ownerId == request.auth.uid || request.auth.uid in prop.managerIds;
+    }
+
+    function isPropertyMember(propertyId) {
+      let prop = getProperty(propertyId);
+      return prop.ownerId == request.auth.uid
+        || request.auth.uid in prop.managerIds
+        || request.auth.uid in prop.tenantIds;
+    }
+
+    function isInvitedTenant(prop) {
+      return isVerified()
+        && request.auth.token.email is string
+        && request.auth.token.email in prop.tenantEmails;
+    }
+
+    // ---------------------------------------------------------
+    // Entity Validation Blueprints (Pillar 2)
+    // ---------------------------------------------------------
+    function isValidUserProfile(data, uid) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'role', 'organization', 'createdAt', 'updatedAt'])
+        && data.uid == uid
+        && isValidId(data.uid)
+        && isNonEmptyString(data.email, 254)
+        && isNonEmptyString(data.displayName, 120)
+        && data.role in ['landlord', 'tenant', 'property_manager', 'admin']
+        && isOptionalString(data, 'organization', 160)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidProperty(data, propertyId) {
+      return data.keys().hasAll(['id', 'ownerId', 'name', 'address', 'propertyType', 'managerIds', 'tenantIds', 'tenantEmails', 'participantIds', 'isDemo', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'name', 'address', 'unitNumber', 'propertyType', 'coverImageUrl', 'managerIds', 'tenantIds', 'tenantEmails', 'participantIds', 'isDemo', 'createdAt', 'updatedAt'])
+        && data.id == propertyId
+        && isValidId(data.id)
+        && isValidId(data.ownerId)
+        && isNonEmptyString(data.name, 160)
+        && isNonEmptyString(data.address, 300)
+        && isOptionalString(data, 'unitNumber', 40)
+        && data.propertyType in ['apartment', 'house', 'condo', 'townhouse', 'commercial']
+        && isOptionalString(data, 'coverImageUrl', 512)
+        && isBoundedStringList(data.managerIds, 10)
+        && isBoundedStringList(data.tenantIds, 10)
+        && isBoundedStringList(data.tenantEmails, 10)
+        && isBoundedStringList(data.participantIds, 22)
+        && data.ownerId in data.participantIds
+        && data.isDemo is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRoom(data, roomId) {
+      return data.keys().hasAll(['id', 'propertyId', 'ownerId', 'participantIds', 'name', 'roomType', 'fixtures', 'checklistItems', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'propertyId', 'ownerId', 'participantIds', 'name', 'roomType', 'description', 'fixtures', 'checklistItems', 'createdAt', 'updatedAt'])
+        && data.id == roomId
+        && isValidId(data.id)
+        && isValidId(data.propertyId)
+        && isValidId(data.ownerId)
+        && isBoundedStringList(data.participantIds, 22)
+        && isNonEmptyString(data.name, 120)
+        && data.roomType in ['living_room', 'kitchen', 'bedroom', 'bathroom', 'hallway', 'balcony', 'exterior', 'utility']
+        && isOptionalString(data, 'description', 600)
+        && isBoundedStringList(data.fixtures, 30)
+        && isBoundedStringList(data.checklistItems, 20)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidInspection(data, inspectionId) {
+      return data.keys().hasAll(['id', 'propertyId', 'ownerId', 'createdBy', 'participantIds', 'type', 'title', 'status', 'version', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'propertyId', 'ownerId', 'createdBy', 'participantIds', 'type', 'title', 'baselineInspectionId', 'status', 'version', 'landlordSignedBy', 'landlordSignedAt', 'tenantSignedBy', 'tenantSignedAt', 'verifiedEventAt', 'summary', 'createdAt', 'updatedAt'])
+        && data.id == inspectionId
+        && isValidId(data.id)
+        && isValidId(data.propertyId)
+        && isValidId(data.ownerId)
+        && isValidId(data.createdBy)
+        && isBoundedStringList(data.participantIds, 22)
+        && data.type in ['move_in', 'periodic', 'maintenance', 'move_out']
+        && isNonEmptyString(data.title, 180)
+        && isOptionalString(data, 'baselineInspectionId', 128)
+        && data.status in ['draft', 'in_progress', 'analyzing', 'pending_review', 'disputed', 'finalized']
+        && data.version is int && data.version >= 1 && data.version <= 1000
+        && isOptionalString(data, 'landlordSignedBy', 128)
+        && isOptionalString(data, 'landlordSignedAt', 64)
+        && isOptionalString(data, 'tenantSignedBy', 128)
+        && isOptionalString(data, 'tenantSignedAt', 64)
+        && isOptionalString(data, 'verifiedEventAt', 64)
+        && isOptionalString(data, 'summary', 2000)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidInspectionImage(data, imageId) {
+      return data.keys().hasAll(['id', 'propertyId', 'inspectionId', 'roomId', 'ownerId', 'uploadedBy', 'participantIds', 'surfaceTag', 'viewpointLabel', 'fileUrl', 'storageKey', 'sha256', 'mimeType', 'fileSizeBytes', 'width', 'height', 'serverUploadedAt', 'qualityStatus', 'qualityScore', 'isDuplicate', 'createdAt'])
+        && data.keys().hasOnly(['id', 'propertyId', 'inspectionId', 'roomId', 'ownerId', 'uploadedBy', 'participantIds', 'surfaceTag', 'viewpointLabel', 'fileUrl', 'storageKey', 'sha256', 'dHash', 'mimeType', 'fileSizeBytes', 'width', 'height', 'clientCapturedAt', 'serverUploadedAt', 'qualityStatus', 'qualityScore', 'blurVariance', 'brightnessMean', 'qualityNotes', 'isDuplicate', 'createdAt'])
+        && data.id == imageId
+        && isValidId(data.id)
+        && isValidId(data.propertyId)
+        && isValidId(data.inspectionId)
+        && isValidId(data.roomId)
+        && isValidId(data.ownerId)
+        && data.uploadedBy == request.auth.uid
+        && isBoundedStringList(data.participantIds, 22)
+        && isNonEmptyString(data.surfaceTag, 80)
+        && isNonEmptyString(data.viewpointLabel, 120)
+        && isNonEmptyString(data.fileUrl, 1024)
+        && isNonEmptyString(data.storageKey, 512)
+        && isValidSha256(data.sha256)
+        && isOptionalString(data, 'dHash', 64)
+        && data.mimeType in ['image/jpeg', 'image/png', 'image/webp']
+        && data.fileSizeBytes is int && data.fileSizeBytes > 0 && data.fileSizeBytes <= 20971520
+        && data.width is int && data.width > 0 && data.width <= 12000
+        && data.height is int && data.height > 0 && data.height <= 12000
+        && isOptionalString(data, 'clientCapturedAt', 64)
+        && isNonEmptyString(data.serverUploadedAt, 64)
+        && data.qualityStatus in ['pass', 'warn', 'retake_required']
+        && data.qualityScore is number && data.qualityScore >= 0 && data.qualityScore <= 100
+        && (!('blurVariance' in data) || data.blurVariance is number)
+        && (!('brightnessMean' in data) || data.brightnessMean is number)
+        && isOptionalString(data, 'qualityNotes', 500)
+        && data.isDuplicate is bool
+        && data.createdAt is timestamp;
+    }
+
+    function isValidVisualFinding(data, findingId) {
+      return data.keys().hasAll(['id', 'propertyId', 'inspectionId', 'roomId', 'ownerId', 'participantIds', 'currentImageId', 'classification', 'surface', 'observation', 'confidence', 'ssimScore', 'alignmentStatus', 'auditStatus', 'reviewStatus', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'propertyId', 'inspectionId', 'roomId', 'ownerId', 'participantIds', 'baselineImageId', 'currentImageId', 'heatmapUrl', 'classification', 'surface', 'observation', 'uncertaintyNote', 'confidence', 'ssimScore', 'alignmentStatus', 'regions', 'auditStatus', 'auditNotes', 'reviewStatus', 'reviewedBy', 'createdAt', 'updatedAt'])
+        && data.id == findingId
+        && isValidId(data.id)
+        && isValidId(data.propertyId)
+        && isValidId(data.inspectionId)
+        && isValidId(data.roomId)
+        && isValidId(data.ownerId)
+        && isBoundedStringList(data.participantIds, 22)
+        && isOptionalString(data, 'baselineImageId', 128)
+        && isValidId(data.currentImageId)
+        && isOptionalString(data, 'heatmapUrl', 1024)
+        && data.classification in ['NEW_DAMAGE', 'EXISTING_DAMAGE', 'NORMAL_WEAR', 'CLEANLINESS_ISSUE', 'MISSING_ITEM', 'FIXTURE_CHANGE', 'NO_SIGNIFICANT_CHANGE', 'UNCERTAIN']
+        && isNonEmptyString(data.surface, 100)
+        && isNonEmptyString(data.observation, 1200)
+        && isOptionalString(data, 'uncertaintyNote', 600)
+        && data.confidence is number && data.confidence >= 0 && data.confidence <= 1
+        && data.ssimScore is number && data.ssimScore >= 0 && data.ssimScore <= 1
+        && data.alignmentStatus in ['aligned', 'shifted', 'unalignable']
+        && (!('regions' in data) || (data.regions is list && data.regions.size() <= 20 && (data.regions.size() == 0 || data.regions[0] is map)))
+        && data.auditStatus in ['pass', 'flagged', 'fail']
+        && isOptionalString(data, 'auditNotes', 600)
+        && data.reviewStatus in ['pending', 'accepted', 'disputed', 'resolved']
+        && isOptionalString(data, 'reviewedBy', 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidEvidenceRecord(data, recordId) {
+      return data.keys().hasAll(['id', 'propertyId', 'inspectionId', 'ownerId', 'sealedBy', 'participantIds', 'manifestSha256', 'imageCount', 'findingCount', 'version', 'createdAt'])
+        && data.keys().hasOnly(['id', 'propertyId', 'inspectionId', 'ownerId', 'sealedBy', 'participantIds', 'manifestSha256', 'imageCount', 'findingCount', 'version', 'createdAt'])
+        && data.id == recordId
+        && isValidId(data.id)
+        && isValidId(data.propertyId)
+        && isValidId(data.inspectionId)
+        && isValidId(data.ownerId)
+        && data.sealedBy == request.auth.uid
+        && isBoundedStringList(data.participantIds, 22)
+        && isValidSha256(data.manifestSha256)
+        && data.imageCount is int && data.imageCount >= 0 && data.imageCount <= 500
+        && data.findingCount is int && data.findingCount >= 0 && data.findingCount <= 500
+        && data.version is int && data.version >= 1 && data.version <= 1000
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAgentRun(data, runId) {
+      return data.keys().hasAll(['id', 'propertyId', 'inspectionId', 'ownerId', 'triggeredBy', 'participantIds', 'boardStatus', 'modelUsed', 'totalDurationMs', 'geminiCallsCount', 'retryCount', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'propertyId', 'inspectionId', 'ownerId', 'triggeredBy', 'participantIds', 'boardStatus', 'modelUsed', 'totalDurationMs', 'geminiCallsCount', 'retryCount', 'seatStatuses', 'summary', 'createdAt', 'updatedAt'])
+        && data.id == runId
+        && isValidId(data.id)
+        && isValidId(data.propertyId)
+        && isValidId(data.inspectionId)
+        && isValidId(data.ownerId)
+        && isValidId(data.triggeredBy)
+        && isBoundedStringList(data.participantIds, 22)
+        && data.boardStatus in ['Todo', 'Working', 'Blocked', 'Ready for Review', 'Done']
+        && isNonEmptyString(data.modelUsed, 100)
+        && data.totalDurationMs is int && data.totalDurationMs >= 0
+        && data.geminiCallsCount is int && data.geminiCallsCount >= 0 && data.geminiCallsCount <= 200
+        && data.retryCount is int && data.retryCount >= 0 && data.retryCount <= 50
+        && (!('seatStatuses' in data) || data.seatStatuses is map)
+        && isOptionalString(data, 'summary', 1200)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAgentEvent(data, eventId) {
+      return data.keys().hasAll(['id', 'runId', 'propertyId', 'inspectionId', 'ownerId', 'actorUid', 'participantIds', 'seat', 'task', 'status', 'durationMs', 'retries', 'outputSummary', 'createdAt'])
+        && data.keys().hasOnly(['id', 'runId', 'propertyId', 'inspectionId', 'ownerId', 'actorUid', 'participantIds', 'seat', 'task', 'status', 'durationMs', 'retries', 'outputSummary', 'errorDetail', 'handoffTo', 'nextGate', 'createdAt'])
+        && data.id == eventId
+        && isValidId(data.id)
+        && isValidId(data.runId)
+        && isValidId(data.propertyId)
+        && isValidId(data.inspectionId)
+        && isValidId(data.ownerId)
+        && data.actorUid == request.auth.uid
+        && isBoundedStringList(data.participantIds, 22)
+        && data.seat in ['inspection_coordinator', 'capture_quality', 'visual_analysis', 'condition_classification', 'evidence_auditor', 'report_verification']
+        && isNonEmptyString(data.task, 200)
+        && data.status in ['Todo', 'Working', 'Blocked', 'Ready for Review', 'Done', 'Failed']
+        && data.durationMs is int && data.durationMs >= 0
+        && data.retries is int && data.retries >= 0 && data.retries <= 10
+        && isNonEmptyString(data.outputSummary, 1000)
+        && isOptionalString(data, 'errorDetail', 500)
+        && isOptionalString(data, 'handoffTo', 80)
+        && isOptionalString(data, 'nextGate', 200)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidComment(data, commentId) {
+      return data.keys().hasAll(['id', 'propertyId', 'inspectionId', 'ownerId', 'authorId', 'authorName', 'authorRole', 'participantIds', 'body', 'createdAt'])
+        && data.keys().hasOnly(['id', 'propertyId', 'inspectionId', 'findingId', 'ownerId', 'authorId', 'authorName', 'authorRole', 'participantIds', 'body', 'createdAt'])
+        && data.id == commentId
+        && isValidId(data.id)
+        && isValidId(data.propertyId)
+        && isValidId(data.inspectionId)
+        && isOptionalString(data, 'findingId', 128)
+        && isValidId(data.ownerId)
+        && data.authorId == request.auth.uid
+        && isNonEmptyString(data.authorName, 120)
+        && data.authorRole in ['landlord', 'tenant', 'property_manager', 'admin']
+        && isBoundedStringList(data.participantIds, 22)
+        && isNonEmptyString(data.body, 2000)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidDispute(data, disputeId) {
+      return data.keys().hasAll(['id', 'propertyId', 'inspectionId', 'findingId', 'ownerId', 'raisedBy', 'raisedByRole', 'participantIds', 'reason', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'propertyId', 'inspectionId', 'findingId', 'ownerId', 'raisedBy', 'raisedByRole', 'participantIds', 'reason', 'status', 'resolutionNote', 'resolvedBy', 'createdAt', 'updatedAt'])
+        && data.id == disputeId
+        && isValidId(data.id)
+        && isValidId(data.propertyId)
+        && isValidId(data.inspectionId)
+        && isValidId(data.findingId)
+        && isValidId(data.ownerId)
+        && isValidId(data.raisedBy)
+        && data.raisedByRole in ['landlord', 'tenant', 'property_manager', 'admin']
+        && isBoundedStringList(data.participantIds, 22)
+        && data.reason is string && data.reason.size() >= 5 && data.reason.size() <= 1500
+        && data.status in ['open', 'under_review', 'resolved']
+        && isOptionalString(data, 'resolutionNote', 1500)
+        && isOptionalString(data, 'resolvedBy', 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidReport(data, reportId) {
+      return data.keys().hasAll(['id', 'propertyId', 'inspectionId', 'ownerId', 'generatedBy', 'participantIds', 'title', 'verificationStatus', 'pdfSha256', 'downloadUrl', 'unresolvedCount', 'createdAt'])
+        && data.keys().hasOnly(['id', 'propertyId', 'inspectionId', 'ownerId', 'generatedBy', 'participantIds', 'title', 'verificationStatus', 'pdfSha256', 'downloadUrl', 'shareExpiresAt', 'unresolvedCount', 'createdAt'])
+        && data.id == reportId
+        && isValidId(data.id)
+        && isValidId(data.propertyId)
+        && isValidId(data.inspectionId)
+        && isValidId(data.ownerId)
+        && data.generatedBy == request.auth.uid
+        && isBoundedStringList(data.participantIds, 22)
+        && isNonEmptyString(data.title, 200)
+        && data.verificationStatus in ['verified', 'flagged']
+        && isValidSha256(data.pdfSha256)
+        && isNonEmptyString(data.downloadUrl, 1024)
+        && isOptionalString(data, 'shareExpiresAt', 64)
+        && data.unresolvedCount is int && data.unresolvedCount >= 0 && data.unresolvedCount <= 500
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAuditLog(data, logId) {
+      return data.keys().hasAll(['id', 'propertyId', 'ownerId', 'actorUid', 'participantIds', 'action', 'entityType', 'entityId', 'summary', 'createdAt'])
+        && data.keys().hasOnly(['id', 'propertyId', 'inspectionId', 'ownerId', 'actorUid', 'participantIds', 'action', 'entityType', 'entityId', 'summary', 'createdAt'])
+        && data.id == logId
+        && isValidId(data.id)
+        && isValidId(data.propertyId)
+        && isOptionalString(data, 'inspectionId', 128)
+        && isValidId(data.ownerId)
+        && data.actorUid == request.auth.uid
+        && isBoundedStringList(data.participantIds, 22)
+        && isNonEmptyString(data.action, 100)
+        && isNonEmptyString(data.entityType, 60)
+        && isValidId(data.entityId)
+        && isNonEmptyString(data.summary, 600)
+        && data.createdAt is timestamp;
+    }
+
+    // ---------------------------------------------------------
+    // Admins Collection
+    // ---------------------------------------------------------
+    match /admins/{adminUid} {
+      allow get: if isVerified() && isValidId(adminUid) && (request.auth.uid == adminUid || isAdmin());
+      allow list, create, update, delete: if false;
+    }
+
+    // ---------------------------------------------------------
+    // Users Collection (Pillar 6: Strict PII Isolation)
+    // ---------------------------------------------------------
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isVerified()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && isValidUserProfile(incoming(), userId)
+        && incoming().email == request.auth.token.email
+        && (incoming().role in ['landlord', 'tenant', 'property_manager'] || isBootstrappedAdmin())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            request.auth.uid == userId
+            && incoming().role in ['landlord', 'tenant', 'property_manager']
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'organization', 'role', 'updatedAt'])
+          )
+        );
+      allow delete: if false;
+    }
+
+    // ---------------------------------------------------------
+    // Properties Collection (Master Source of Truth)
+    // ---------------------------------------------------------
+    match /properties/{propertyId} {
+      allow get: if isSignedIn() && isValidId(propertyId) && (
+        isAdmin()
+        || existing().ownerId == request.auth.uid
+        || request.auth.uid in existing().participantIds
+        || isInvitedTenant(existing())
+      );
+      allow list: if isSignedIn() && (
+        isAdmin()
+        || resource.data.ownerId == request.auth.uid
+        || request.auth.uid in resource.data.participantIds
+        || (request.auth.token.email_verified == true && request.auth.token.email in resource.data.tenantEmails)
+      );
+      allow create: if isVerified()
+        && isValidId(propertyId)
+        && isValidProperty(incoming(), propertyId)
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(propertyId)
+        && isValidProperty(incoming(), propertyId)
+        && incoming().id == existing().id
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            // Action 1: Owner/Manager updates property details or team/tenant roster
+            (existing().ownerId == request.auth.uid || request.auth.uid in existing().managerIds)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'address', 'unitNumber', 'propertyType', 'coverImageUrl', 'managerIds', 'tenantIds', 'tenantEmails', 'participantIds', 'updatedAt'])
+          )
+          || (
+            // Action 2: Invited tenant appends self to tenantIds & participantIds without removing others
+            isInvitedTenant(existing())
+            && request.auth.uid in incoming().tenantIds
+            && request.auth.uid in incoming().participantIds
+            && incoming().tenantIds.hasAll(existing().tenantIds)
+            && incoming().participantIds.hasAll(existing().participantIds)
+            && incoming().tenantIds.size() <= existing().tenantIds.size() + 1
+            && incoming().participantIds.size() <= existing().participantIds.size() + 1
+            && incoming().diff(existing()).affectedKeys().hasOnly(['tenantIds', 'participantIds', 'updatedAt'])
+          )
+        );
+      allow delete: if isVerified() && isValidId(propertyId) && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    // ---------------------------------------------------------
+    // Rooms Collection
+    // ---------------------------------------------------------
+    match /rooms/{roomId} {
+      allow get: if isSignedIn() && isValidId(roomId) && (
+        isAdmin()
+        || (propertyExists(existing().propertyId) && isPropertyMember(existing().propertyId))
+      );
+      allow list: if isSignedIn() && (
+        isAdmin()
+        || request.auth.uid in resource.data.participantIds
+      );
+      allow create: if isVerified()
+        && isValidId(roomId)
+        && isValidRoom(incoming(), roomId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && propertyExists(incoming().propertyId)
+        && isPropertyOwnerOrManager(incoming().propertyId)
+        && incoming().ownerId == getProperty(incoming().propertyId).ownerId;
+      allow update: if isVerified()
+        && isValidId(roomId)
+        && isValidRoom(incoming(), roomId)
+        && incoming().id == existing().id
+        && incoming().propertyId == existing().propertyId
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            propertyExists(existing().propertyId)
+            && isPropertyOwnerOrManager(existing().propertyId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'roomType', 'description', 'fixtures', 'checklistItems', 'participantIds', 'updatedAt'])
+          )
+        );
+      allow delete: if isVerified() && isValidId(roomId) && (
+        isAdmin()
+        || (propertyExists(existing().propertyId) && isPropertyOwnerOrManager(existing().propertyId))
+      );
+    }
+
+    // ---------------------------------------------------------
+    // Inspections Collection (Terminal Lock on 'finalized')
+    // ---------------------------------------------------------
+    match /inspections/{inspectionId} {
+      allow get: if isSignedIn() && isValidId(inspectionId) && (
+        isAdmin()
+        || (propertyExists(existing().propertyId) && isPropertyMember(existing().propertyId))
+      );
+      allow list: if isSignedIn() && (
+        isAdmin()
+        || request.auth.uid in resource.data.participantIds
+      );
+      allow create: if isVerified()
+        && isValidId(inspectionId)
+        && isValidInspection(incoming(), inspectionId)
+        && incoming().createdBy == request.auth.uid
+        && incoming().status in ['draft', 'in_progress']
+        && incoming().version == 1
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && propertyExists(incoming().propertyId)
+        && isPropertyMember(incoming().propertyId)
+        && incoming().ownerId == getProperty(incoming().propertyId).ownerId;
+      allow update: if isVerified()
+        && isValidId(inspectionId)
+        && isValidInspection(incoming(), inspectionId)
+        && incoming().id == existing().id
+        && incoming().propertyId == existing().propertyId
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            // Terminal lock: finalized inspections cannot be edited by non-admins
+            existing().status != 'finalized'
+            && propertyExists(existing().propertyId)
+            && (
+              // Action 1: Owner/Manager workflow progress, summary, landlord sign-off, or finalization
+              (
+                isPropertyOwnerOrManager(existing().propertyId)
+                && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'baselineInspectionId', 'status', 'version', 'summary', 'landlordSignedBy', 'landlordSignedAt', 'verifiedEventAt', 'participantIds', 'updatedAt'])
+                && (!('landlordSignedBy' in incoming()) || incoming().landlordSignedBy == request.auth.uid || incoming().landlordSignedBy == existing().landlordSignedBy)
+              )
+              || (
+                // Action 2: Tenant acknowledgement / signature or dispute status flag
+                request.auth.uid in getProperty(existing().propertyId).tenantIds
+                && incoming().diff(existing()).affectedKeys().hasOnly(['tenantSignedBy', 'tenantSignedAt', 'status', 'updatedAt'])
+                && incoming().status in ['pending_review', 'disputed']
+                && (!('tenantSignedBy' in incoming()) || incoming().tenantSignedBy == request.auth.uid)
+              )
+            )
+          )
+        );
+      allow delete: if false;
+    }
+
+    // ---------------------------------------------------------
+    // Inspection Images Collection (Append-Only Immutable Evidence)
+    // ---------------------------------------------------------
+    match /inspection_images/{imageId} {
+      allow get: if isSignedIn() && isValidId(imageId) && (
+        isAdmin()
+        || (propertyExists(existing().propertyId) && isPropertyMember(existing().propertyId))
+      );
+      allow list: if isSignedIn() && (
+        isAdmin()
+        || request.auth.uid in resource.data.participantIds
+      );
+      allow create: if isVerified()
+        && isValidId(imageId)
+        && isValidInspectionImage(incoming(), imageId)
+        && incoming().createdAt == request.time
+        && propertyExists(incoming().propertyId)
+        && isPropertyMember(incoming().propertyId)
+        && incoming().ownerId == getProperty(incoming().propertyId).ownerId
+        && exists(/databases/$(database)/documents/inspections/$(incoming().inspectionId))
+        && get(/databases/$(database)/documents/inspections/$(incoming().inspectionId)).data.status != 'finalized';
+      allow update, delete: if false;
+    }
+
+    // ---------------------------------------------------------
+    // Visual Findings Collection
+    // ---------------------------------------------------------
+    match /visual_findings/{findingId} {
+      allow get: if isSignedIn() && isValidId(findingId) && (
+        isAdmin()
+        || (propertyExists(existing().propertyId) && isPropertyMember(existing().propertyId))
+      );
+      allow list: if isSignedIn() && (
+        isAdmin()
+        || request.auth.uid in resource.data.participantIds
+      );
+      allow create: if isVerified()
+        && isValidId(findingId)
+        && isValidVisualFinding(incoming(), findingId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && propertyExists(incoming().propertyId)
+        && isPropertyMember(incoming().propertyId)
+        && incoming().ownerId == getProperty(incoming().propertyId).ownerId
+        && exists(/databases/$(database)/documents/inspections/$(incoming().inspectionId));
+      allow update: if isVerified()
+        && isValidId(findingId)
+        && isValidVisualFinding(incoming(), findingId)
+        && incoming().id == existing().id
+        && incoming().propertyId == existing().propertyId
+        && incoming().inspectionId == existing().inspectionId
+        && incoming().roomId == existing().roomId
+        && incoming().ownerId == existing().ownerId
+        && incoming().currentImageId == existing().currentImageId
+        && incoming().observation == existing().observation
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            propertyExists(existing().propertyId)
+            && isPropertyMember(existing().propertyId)
+            && get(/databases/$(database)/documents/inspections/$(existing().inspectionId)).data.status != 'finalized'
+            && incoming().reviewedBy == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['reviewStatus', 'reviewedBy', 'updatedAt'])
+          )
+        );
+      allow delete: if false;
+    }
+
+    // ---------------------------------------------------------
+    // Evidence Records Collection (Append-Only Sealed Manifests)
+    // ---------------------------------------------------------
+    match /evidence_records/{recordId} {
+      allow get: if isSignedIn() && isValidId(recordId) && (
+        isAdmin()
+        || (propertyExists(existing().propertyId) && isPropertyMember(existing().propertyId))
+      );
+      allow list: if isSignedIn() && (
+        isAdmin()
+        || request.auth.uid in resource.data.participantIds
+      );
+      allow create: if isVerified()
+        && isValidId(recordId)
+        && isValidEvidenceRecord(incoming(), recordId)
+        && incoming().createdAt == request.time
+        && propertyExists(incoming().propertyId)
+        && isPropertyOwnerOrManager(incoming().propertyId)
+        && incoming().ownerId == getProperty(incoming().propertyId).ownerId
+        && exists(/databases/$(database)/documents/inspections/$(incoming().inspectionId));
+      allow update, delete: if false;
+    }
+
+    // ---------------------------------------------------------
+    // Agent Runs Collection
+    // ---------------------------------------------------------
+    match /agent_runs/{runId} {
+      allow get: if isSignedIn() && isValidId(runId) && (
+        isAdmin()
+        || (propertyExists(existing().propertyId) && isPropertyMember(existing().propertyId))
+      );
+      allow list: if isSignedIn() && (
+        isAdmin()
+        || request.auth.uid in resource.data.participantIds
+      );
+      allow create: if isVerified()
+        && isValidId(runId)
+        && isValidAgentRun(incoming(), runId)
+        && incoming().triggeredBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && propertyExists(incoming().propertyId)
+        && isPropertyMember(incoming().propertyId)
+        && incoming().ownerId == getProperty(incoming().propertyId).ownerId;
+      allow update: if isVerified()
+        && isValidId(runId)
+        && isValidAgentRun(incoming(), runId)
+        && incoming().id == existing().id
+        && incoming().propertyId == existing().propertyId
+        && incoming().inspectionId == existing().inspectionId
+        && incoming().ownerId == existing().ownerId
+        && incoming().triggeredBy == existing().triggeredBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            existing().boardStatus != 'Done'
+            && propertyExists(existing().propertyId)
+            && isPropertyMember(existing().propertyId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['boardStatus', 'totalDurationMs', 'geminiCallsCount', 'retryCount', 'seatStatuses', 'summary', 'updatedAt'])
+          )
+        );
+      allow delete: if false;
+    }
+
+    // ---------------------------------------------------------
+    // Agent Events Collection (Append-Only Observability Stream)
+    // ---------------------------------------------------------
+    match /agent_events/{eventId} {
+      allow get: if isSignedIn() && isValidId(eventId) && (
+        isAdmin()
+        || (propertyExists(existing().propertyId) && isPropertyMember(existing().propertyId))
+      );
+      allow list: if isSignedIn() && (
+        isAdmin()
+        || request.auth.uid in resource.data.participantIds
+      );
+      allow create: if isVerified()
+        && isValidId(eventId)
+        && isValidAgentEvent(incoming(), eventId)
+        && incoming().createdAt == request.time
+        && propertyExists(incoming().propertyId)
+        && isPropertyMember(incoming().propertyId)
+        && incoming().ownerId == getProperty(incoming().propertyId).ownerId;
+      allow update, delete: if false;
+    }
+
+    // ---------------------------------------------------------
+    // Comments Collection (Append-Only Collaboration Thread)
+    // ---------------------------------------------------------
+    match /comments/{commentId} {
+      allow get: if isSignedIn() && isValidId(commentId) && (
+        isAdmin()
+        || (propertyExists(existing().propertyId) && isPropertyMember(existing().propertyId))
+      );
+      allow list: if isSignedIn() && (
+        isAdmin()
+        || request.auth.uid in resource.data.participantIds
+      );
+      allow create: if isVerified()
+        && isValidId(commentId)
+        && isValidComment(incoming(), commentId)
+        && incoming().createdAt == request.time
+        && propertyExists(incoming().propertyId)
+        && isPropertyMember(incoming().propertyId)
+        && incoming().ownerId == getProperty(incoming().propertyId).ownerId;
+      allow update, delete: if false;
+    }
+
+    // ---------------------------------------------------------
+    // Disputes Collection
+    // ---------------------------------------------------------
+    match /disputes/{disputeId} {
+      allow get: if isSignedIn() && isValidId(disputeId) && (
+        isAdmin()
+        || (propertyExists(existing().propertyId) && isPropertyMember(existing().propertyId))
+      );
+      allow list: if isSignedIn() && (
+        isAdmin()
+        || request.auth.uid in resource.data.participantIds
+      );
+      allow create: if isVerified()
+        && isValidId(disputeId)
+        && isValidDispute(incoming(), disputeId)
+        && incoming().raisedBy == request.auth.uid
+        && incoming().status == 'open'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && propertyExists(incoming().propertyId)
+        && isPropertyMember(incoming().propertyId)
+        && incoming().ownerId == getProperty(incoming().propertyId).ownerId
+        && exists(/databases/$(database)/documents/visual_findings/$(incoming().findingId));
+      allow update: if isVerified()
+        && isValidId(disputeId)
+        && isValidDispute(incoming(), disputeId)
+        && incoming().id == existing().id
+        && incoming().propertyId == existing().propertyId
+        && incoming().inspectionId == existing().inspectionId
+        && incoming().findingId == existing().findingId
+        && incoming().ownerId == existing().ownerId
+        && incoming().raisedBy == existing().raisedBy
+        && incoming().reason == existing().reason
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            existing().status != 'resolved'
+            && propertyExists(existing().propertyId)
+            && isPropertyMember(existing().propertyId)
+            && (!('resolvedBy' in incoming()) || incoming().resolvedBy == request.auth.uid)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'resolutionNote', 'resolvedBy', 'updatedAt'])
+          )
+        );
+      allow delete: if false;
+    }
+
+    // ---------------------------------------------------------
+    // Reports Collection (Append-Only Verified PDF Reports)
+    // ---------------------------------------------------------
+    match /reports/{reportId} {
+      allow get: if isSignedIn() && isValidId(reportId) && (
+        isAdmin()
+        || (propertyExists(existing().propertyId) && isPropertyMember(existing().propertyId))
+      );
+      allow list: if isSignedIn() && (
+        isAdmin()
+        || request.auth.uid in resource.data.participantIds
+      );
+      allow create: if isVerified()
+        && isValidId(reportId)
+        && isValidReport(incoming(), reportId)
+        && incoming().createdAt == request.time
+        && propertyExists(incoming().propertyId)
+        && isPropertyMember(incoming().propertyId)
+        && incoming().ownerId == getProperty(incoming().propertyId).ownerId;
+      allow update, delete: if false;
+    }
+
+    // ---------------------------------------------------------
+    // Audit Logs Collection (Append-Only Integrity History)
+    // ---------------------------------------------------------
+    match /audit_logs/{logId} {
+      allow get: if isSignedIn() && isValidId(logId) && (
+        isAdmin()
+        || (propertyExists(existing().propertyId) && isPropertyMember(existing().propertyId))
+      );
+      allow list: if isSignedIn() && (
+        isAdmin()
+        || request.auth.uid in resource.data.participantIds
+      );
+      allow create: if isVerified()
+        && isValidId(logId)
+        && isValidAuditLog(incoming(), logId)
+        && incoming().createdAt == request.time
+        && propertyExists(incoming().propertyId)
+        && isPropertyMember(incoming().propertyId)
+        && incoming().ownerId == getProperty(incoming().propertyId).ownerId;
+      allow update, delete: if false;
+    }
+
+    // Connectivity probe document (read-only)
+    match /test/connection {
+      allow get: if isSignedIn();
+      allow list, write: if false;
+    }
+  }
+}

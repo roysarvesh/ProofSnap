@@ -1,0 +1,1096 @@
+import {
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  limit,
+  query,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  where,
+  writeBatch,
+} from 'firebase/firestore';
+import { db, handleFirestoreError, OperationType } from './firebase';
+import type {
+  AgentEvent,
+  AgentRun,
+  AuditLog,
+  Comment,
+  Dispute,
+  EvidenceRecord,
+  Inspection,
+  InspectionImage,
+  InspectionReport,
+  InspectionType,
+  Property,
+  PropertyType,
+  Room,
+  RoomType,
+  UserProfile,
+  UserRole,
+  VisualFinding,
+} from '../types/domain';
+import { ROOM_CHECKLIST_TEMPLATES } from '../types/domain';
+import type { OrchestrationResponse } from '../../server/orchestration/types';
+import { seedDemoEvidenceAssets } from './apiClient';
+
+export function makeId(prefix: string): string {
+  const rand = Math.random().toString(36).slice(2, 10);
+  const ts = Date.now().toString(36);
+  return `${prefix}_${ts}_${rand}`.replace(/[^a-zA-Z0-9_-]/g, '');
+}
+
+function stripUndefined<T extends Record<string, unknown>>(obj: T): T {
+  const clean: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(obj)) {
+    if (v !== undefined) clean[k] = v;
+  }
+  return clean as T;
+}
+
+// ------------------------------------------------------------------
+// User Profiles
+// ------------------------------------------------------------------
+export async function getOrCreateUserProfile(params: {
+  uid: string;
+  email: string;
+  displayName: string;
+  preferredRole?: UserRole;
+}): Promise<UserProfile> {
+  const path = `users/${params.uid}`;
+  try {
+    const ref = doc(db, 'users', params.uid);
+    const snap = await getDoc(ref);
+    if (snap.exists()) {
+      return snap.data() as UserProfile;
+    }
+    const safeRole: UserRole =
+      params.email.toLowerCase() === 'sarveshkumarroy007@gmail.com'
+        ? 'admin'
+        : params.preferredRole && ['landlord', 'tenant', 'property_manager'].includes(params.preferredRole)
+          ? params.preferredRole
+          : 'landlord';
+    const profile: UserProfile = {
+      uid: params.uid,
+      email: params.email,
+      displayName: (params.displayName || params.email.split('@')[0] || 'User').slice(0, 120),
+      role: safeRole,
+      organization: '',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+    await setDoc(ref, profile);
+    return profile;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function updateUserProfile(
+  uid: string,
+  updates: { displayName: string; organization: string; role: UserRole },
+): Promise<void> {
+  const path = `users/${uid}`;
+  try {
+    const safeRole = updates.role === 'admin' ? 'landlord' : updates.role;
+    await updateDoc(doc(db, 'users', uid), {
+      displayName: updates.displayName.trim().slice(0, 120),
+      organization: updates.organization.trim().slice(0, 160),
+      role: safeRole,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+// ------------------------------------------------------------------
+// Scoped Workspace Loader (Quota-Efficient Bounded Queries)
+// ------------------------------------------------------------------
+export interface WorkspaceData {
+  properties: Property[];
+  rooms: Room[];
+  inspections: Inspection[];
+  images: InspectionImage[];
+  findings: VisualFinding[];
+  evidenceRecords: EvidenceRecord[];
+  agentRuns: AgentRun[];
+  agentEvents: AgentEvent[];
+  comments: Comment[];
+  disputes: Dispute[];
+  reports: InspectionReport[];
+  auditLogs: AuditLog[];
+  invitedProperties: Property[];
+}
+
+export async function loadWorkspaceData(uid: string, email: string): Promise<WorkspaceData> {
+  const fetchScoped = async <T>(colName: string, cap = 100): Promise<T[]> => {
+    try {
+      const q = query(
+        collection(db, colName),
+        where('participantIds', 'array-contains', uid),
+        limit(cap),
+      );
+      const snap = await getDocs(q);
+      return snap.docs.map((d) => d.data() as T);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.LIST, colName);
+    }
+  };
+
+  const fetchInvitedProperties = async (): Promise<Property[]> => {
+    if (!email) return [];
+    try {
+      const q = query(
+        collection(db, 'properties'),
+        where('tenantEmails', 'array-contains', email.toLowerCase()),
+        limit(25),
+      );
+      const snap = await getDocs(q);
+      return snap.docs
+        .map((d) => d.data() as Property)
+        .filter((p) => !p.participantIds.includes(uid));
+    } catch {
+      return [];
+    }
+  };
+
+  const [
+    properties,
+    rooms,
+    inspections,
+    images,
+    findings,
+    evidenceRecords,
+    agentRuns,
+    agentEvents,
+    comments,
+    disputes,
+    reports,
+    auditLogs,
+    invitedProperties,
+  ] = await Promise.all([
+    fetchScoped<Property>('properties', 50),
+    fetchScoped<Room>('rooms', 120),
+    fetchScoped<Inspection>('inspections', 100),
+    fetchScoped<InspectionImage>('inspection_images', 150),
+    fetchScoped<VisualFinding>('visual_findings', 150),
+    fetchScoped<EvidenceRecord>('evidence_records', 60),
+    fetchScoped<AgentRun>('agent_runs', 60),
+    fetchScoped<AgentEvent>('agent_events', 150),
+    fetchScoped<Comment>('comments', 150),
+    fetchScoped<Dispute>('disputes', 100),
+    fetchScoped<InspectionReport>('reports', 80),
+    fetchScoped<AuditLog>('audit_logs', 150),
+    fetchInvitedProperties(),
+  ]);
+
+  return {
+    properties,
+    rooms,
+    inspections,
+    images,
+    findings,
+    evidenceRecords,
+    agentRuns,
+    agentEvents,
+    comments,
+    disputes,
+    reports,
+    auditLogs,
+    invitedProperties,
+  };
+}
+
+// ------------------------------------------------------------------
+// Audit Log Helper (Append-Only)
+// ------------------------------------------------------------------
+export async function appendAuditLog(params: {
+  property: Property;
+  inspectionId?: string;
+  actorUid: string;
+  action: string;
+  entityType: string;
+  entityId: string;
+  summary: string;
+}): Promise<void> {
+  const id = makeId('aud');
+  const path = `audit_logs/${id}`;
+  try {
+    await setDoc(
+      doc(db, 'audit_logs', id),
+      stripUndefined({
+        id,
+        propertyId: params.property.id,
+        inspectionId: params.inspectionId,
+        ownerId: params.property.ownerId,
+        actorUid: params.actorUid,
+        participantIds: params.property.participantIds,
+        action: params.action.slice(0, 100),
+        entityType: params.entityType.slice(0, 60),
+        entityId: params.entityId,
+        summary: params.summary.slice(0, 600),
+        createdAt: serverTimestamp(),
+      }),
+    );
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+// ------------------------------------------------------------------
+// Properties & Rooms
+// ------------------------------------------------------------------
+export async function createPropertyRecord(params: {
+  ownerId: string;
+  name: string;
+  address: string;
+  unitNumber?: string;
+  propertyType: PropertyType;
+  tenantEmail?: string;
+  coverImageUrl?: string;
+  isDemo?: boolean;
+}): Promise<Property> {
+  const id = makeId('prop');
+  const tenantEmails = params.tenantEmail?.trim() ? [params.tenantEmail.trim().toLowerCase()] : [];
+  const property: Property = stripUndefined({
+    id,
+    ownerId: params.ownerId,
+    name: params.name.trim().slice(0, 160),
+    address: params.address.trim().slice(0, 300),
+    unitNumber: params.unitNumber?.trim().slice(0, 40) || undefined,
+    propertyType: params.propertyType,
+    coverImageUrl: params.coverImageUrl || undefined,
+    managerIds: [],
+    tenantIds: [],
+    tenantEmails,
+    participantIds: [params.ownerId],
+    isDemo: Boolean(params.isDemo),
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+
+  try {
+    await setDoc(doc(db, 'properties', id), property);
+    await appendAuditLog({
+      property,
+      actorUid: params.ownerId,
+      action: 'PROPERTY_CREATED',
+      entityType: 'property',
+      entityId: id,
+      summary: `Registered property "${property.name}" at ${property.address}.`,
+    });
+    return property;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `properties/${id}`);
+  }
+}
+
+export async function inviteTenantToProperty(
+  property: Property,
+  tenantEmail: string,
+  actorUid: string,
+): Promise<void> {
+  const cleanEmail = tenantEmail.trim().toLowerCase();
+  if (!cleanEmail || !cleanEmail.includes('@')) return;
+  const nextEmails = Array.from(new Set([...property.tenantEmails, cleanEmail])).slice(0, 10);
+  const path = `properties/${property.id}`;
+  try {
+    await updateDoc(doc(db, 'properties', property.id), {
+      tenantEmails: nextEmails,
+      updatedAt: serverTimestamp(),
+    });
+    await appendAuditLog({
+      property,
+      actorUid,
+      action: 'TENANT_INVITED',
+      entityType: 'property',
+      entityId: property.id,
+      summary: `Invited tenant (${cleanEmail}) for shared inspection review.`,
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function acceptTenantPropertyInvite(property: Property, tenantUid: string): Promise<void> {
+  const path = `properties/${property.id}`;
+  const nextTenants = Array.from(new Set([...property.tenantIds, tenantUid])).slice(0, 10);
+  const nextParticipants = Array.from(new Set([...property.participantIds, tenantUid])).slice(0, 22);
+  try {
+    await updateDoc(doc(db, 'properties', property.id), {
+      tenantIds: nextTenants,
+      participantIds: nextParticipants,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function createRoomRecord(params: {
+  property: Property;
+  name: string;
+  roomType: RoomType;
+  description?: string;
+  fixtures: string[];
+  actorUid: string;
+}): Promise<Room> {
+  const id = makeId('room');
+  const room: Room = stripUndefined({
+    id,
+    propertyId: params.property.id,
+    ownerId: params.property.ownerId,
+    participantIds: params.property.participantIds,
+    name: params.name.trim().slice(0, 120),
+    roomType: params.roomType,
+    description: params.description?.trim().slice(0, 600) || undefined,
+    fixtures: params.fixtures.map((f) => f.trim()).filter(Boolean).slice(0, 30),
+    checklistItems: ROOM_CHECKLIST_TEMPLATES[params.roomType] || ['Walls', 'Flooring', 'Ceiling'],
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+  try {
+    await setDoc(doc(db, 'rooms', id), room);
+    await appendAuditLog({
+      property: params.property,
+      actorUid: params.actorUid,
+      action: 'ROOM_ADDED',
+      entityType: 'room',
+      entityId: id,
+      summary: `Added room "${room.name}" with ${room.fixtures.length} fixtures.`,
+    });
+    return room;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `rooms/${id}`);
+  }
+}
+
+// ------------------------------------------------------------------
+// Inspections & Images
+// ------------------------------------------------------------------
+export async function createInspectionRecord(params: {
+  property: Property;
+  createdBy: string;
+  type: InspectionType;
+  title: string;
+  baselineInspectionId?: string;
+}): Promise<Inspection> {
+  const id = makeId('insp');
+  const inspection: Inspection = stripUndefined({
+    id,
+    propertyId: params.property.id,
+    ownerId: params.property.ownerId,
+    createdBy: params.createdBy,
+    participantIds: params.property.participantIds,
+    type: params.type,
+    title: params.title.trim().slice(0, 180),
+    baselineInspectionId: params.baselineInspectionId || undefined,
+    status: 'in_progress' as const,
+    version: 1,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+  try {
+    await setDoc(doc(db, 'inspections', id), inspection);
+    await appendAuditLog({
+      property: params.property,
+      inspectionId: id,
+      actorUid: params.createdBy,
+      action: 'INSPECTION_CREATED',
+      entityType: 'inspection',
+      entityId: id,
+      summary: `Created ${params.type.replace('_', ' ')} inspection "${inspection.title}".`,
+    });
+    return inspection;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `inspections/${id}`);
+  }
+}
+
+export async function saveInspectionImageRecord(params: {
+  property: Property;
+  inspectionId: string;
+  roomId: string;
+  uploadedBy: string;
+  surfaceTag: string;
+  viewpointLabel: string;
+  upload: {
+    id: string;
+    storageKey: string;
+    fileUrl: string;
+    sha256: string;
+    dHash?: string;
+    mimeType: 'image/jpeg' | 'image/png' | 'image/webp';
+    fileSizeBytes: number;
+    width: number;
+    height: number;
+    clientCapturedAt?: string;
+    serverUploadedAt: string;
+    qualityStatus: 'pass' | 'warn' | 'retake_required';
+    qualityScore: number;
+    blurVariance?: number;
+    brightnessMean?: number;
+    qualityNotes?: string;
+    isDuplicate: boolean;
+  };
+}): Promise<InspectionImage> {
+  const img: InspectionImage = stripUndefined({
+    id: params.upload.id,
+    propertyId: params.property.id,
+    inspectionId: params.inspectionId,
+    roomId: params.roomId,
+    ownerId: params.property.ownerId,
+    uploadedBy: params.uploadedBy,
+    participantIds: params.property.participantIds,
+    surfaceTag: params.surfaceTag.slice(0, 80),
+    viewpointLabel: params.viewpointLabel.slice(0, 120),
+    fileUrl: params.upload.fileUrl,
+    storageKey: params.upload.storageKey,
+    sha256: params.upload.sha256,
+    dHash: params.upload.dHash,
+    mimeType: params.upload.mimeType,
+    fileSizeBytes: params.upload.fileSizeBytes,
+    width: params.upload.width,
+    height: params.upload.height,
+    clientCapturedAt: params.upload.clientCapturedAt,
+    serverUploadedAt: params.upload.serverUploadedAt,
+    qualityStatus: params.upload.qualityStatus,
+    qualityScore: params.upload.qualityScore,
+    blurVariance: params.upload.blurVariance,
+    brightnessMean: params.upload.brightnessMean,
+    qualityNotes: params.upload.qualityNotes?.slice(0, 500),
+    isDuplicate: params.upload.isDuplicate,
+    createdAt: serverTimestamp(),
+  });
+
+  try {
+    await setDoc(doc(db, 'inspection_images', img.id), img);
+    await appendAuditLog({
+      property: params.property,
+      inspectionId: params.inspectionId,
+      actorUid: params.uploadedBy,
+      action: 'EVIDENCE_PHOTO_UPLOADED',
+      entityType: 'inspection_image',
+      entityId: img.id,
+      summary: `Uploaded ${img.surfaceTag} photo (quality ${img.qualityScore}/100, SHA-256 ${img.sha256.slice(0, 12)}…).`,
+    });
+    return img;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `inspection_images/${img.id}`);
+  }
+}
+
+// ------------------------------------------------------------------
+// Persist Six-Seat Orchestration Results Atomically
+// ------------------------------------------------------------------
+export async function persistOrchestrationResults(params: {
+  property: Property;
+  inspection: Inspection;
+  actorUid: string;
+  result: OrchestrationResponse;
+}): Promise<void> {
+  try {
+    const batch = writeBatch(db);
+
+    // 1. Agent Run document
+    batch.set(
+      doc(db, 'agent_runs', params.result.runId),
+      stripUndefined({
+        id: params.result.runId,
+        propertyId: params.property.id,
+        inspectionId: params.inspection.id,
+        ownerId: params.property.ownerId,
+        triggeredBy: params.actorUid,
+        participantIds: params.property.participantIds,
+        boardStatus: params.result.boardStatus,
+        modelUsed: params.result.modelUsed,
+        totalDurationMs: params.result.totalDurationMs,
+        geminiCallsCount: params.result.geminiCallsCount,
+        retryCount: params.result.retryCount,
+        seatStatuses: params.result.seatStatuses,
+        summary: params.result.summary.slice(0, 1200),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      }),
+    );
+
+    // 2. Append-only Agent Events (6 seats)
+    for (const ev of params.result.events) {
+      const evId = makeId('aev');
+      batch.set(
+        doc(db, 'agent_events', evId),
+        stripUndefined({
+          id: evId,
+          runId: params.result.runId,
+          propertyId: params.property.id,
+          inspectionId: params.inspection.id,
+          ownerId: params.property.ownerId,
+          actorUid: params.actorUid,
+          participantIds: params.property.participantIds,
+          seat: ev.seat,
+          task: ev.task.slice(0, 200),
+          status: ev.status,
+          durationMs: ev.durationMs,
+          retries: ev.retries,
+          outputSummary: ev.outputSummary.slice(0, 1000),
+          errorDetail: ev.errorDetail?.slice(0, 500),
+          handoffTo: ev.handoff.to,
+          nextGate: ev.handoff.nextGate.slice(0, 200),
+          createdAt: serverTimestamp(),
+        }),
+      );
+    }
+
+    // 3. Visual Findings
+    for (const f of params.result.findings) {
+      batch.set(
+        doc(db, 'visual_findings', f.id),
+        stripUndefined({
+          id: f.id,
+          propertyId: params.property.id,
+          inspectionId: params.inspection.id,
+          ownerId: params.property.ownerId,
+          participantIds: params.property.participantIds,
+          roomId: f.roomId,
+          baselineImageId: f.baselineImageId,
+          currentImageId: f.currentImageId,
+          heatmapUrl: f.heatmapUrl,
+          classification: f.classification,
+          surface: f.surface.slice(0, 100),
+          observation: f.observation.slice(0, 1200),
+          uncertaintyNote: f.uncertaintyNote?.slice(0, 600),
+          confidence: f.confidence,
+          ssimScore: f.ssimScore,
+          alignmentStatus: f.alignmentStatus,
+          regions: f.regions,
+          auditStatus: f.auditStatus,
+          auditNotes: f.auditNotes.slice(0, 600),
+          reviewStatus: 'pending',
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        }),
+      );
+    }
+
+    // 4. Update Inspection summary & status -> pending_review (if not finalized)
+    if (params.inspection.status !== 'finalized') {
+      batch.update(doc(db, 'inspections', params.inspection.id), {
+        status: 'pending_review',
+        summary: params.result.summary.slice(0, 2000),
+        version: params.inspection.version + 1,
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    await batch.commit();
+
+    await appendAuditLog({
+      property: params.property,
+      inspectionId: params.inspection.id,
+      actorUid: params.actorUid,
+      action: 'SIX_SEAT_ANALYSIS_COMPLETED',
+      entityType: 'agent_run',
+      entityId: params.result.runId,
+      summary: `Six-seat pipeline (${params.result.modelUsed}) generated ${params.result.findings.length} finding(s) in ${params.result.totalDurationMs}ms.`,
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `agent_runs/${params.result.runId}`);
+  }
+}
+
+// ------------------------------------------------------------------
+// Human Review, Collaboration, Disputes, Signatures & Sealing
+// ------------------------------------------------------------------
+export async function updateFindingReviewStatus(params: {
+  property: Property;
+  finding: VisualFinding;
+  reviewStatus: 'accepted' | 'disputed' | 'resolved';
+  reviewerUid: string;
+}): Promise<void> {
+  const path = `visual_findings/${params.finding.id}`;
+  try {
+    await updateDoc(doc(db, 'visual_findings', params.finding.id), {
+      reviewStatus: params.reviewStatus,
+      reviewedBy: params.reviewerUid,
+      updatedAt: serverTimestamp(),
+    });
+    await appendAuditLog({
+      property: params.property,
+      inspectionId: params.finding.inspectionId,
+      actorUid: params.reviewerUid,
+      action: `FINDING_${params.reviewStatus.toUpperCase()}`,
+      entityType: 'visual_finding',
+      entityId: params.finding.id,
+      summary: `Marked finding on ${params.finding.surface} as ${params.reviewStatus}.`,
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function postInspectionComment(params: {
+  property: Property;
+  inspectionId: string;
+  findingId?: string;
+  authorId: string;
+  authorName: string;
+  authorRole: UserRole;
+  body: string;
+}): Promise<void> {
+  const id = makeId('cmt');
+  try {
+    await setDoc(
+      doc(db, 'comments', id),
+      stripUndefined({
+        id,
+        propertyId: params.property.id,
+        inspectionId: params.inspectionId,
+        findingId: params.findingId,
+        ownerId: params.property.ownerId,
+        authorId: params.authorId,
+        authorName: params.authorName.slice(0, 120),
+        authorRole: params.authorRole,
+        participantIds: params.property.participantIds,
+        body: params.body.trim().slice(0, 2000),
+        createdAt: serverTimestamp(),
+      }),
+    );
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `comments/${id}`);
+  }
+}
+
+export async function raiseFindingDispute(params: {
+  property: Property;
+  finding: VisualFinding;
+  raisedBy: string;
+  raisedByRole: UserRole;
+  reason: string;
+}): Promise<void> {
+  const id = makeId('dsp');
+  try {
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'disputes', id), {
+      id,
+      propertyId: params.property.id,
+      inspectionId: params.finding.inspectionId,
+      findingId: params.finding.id,
+      ownerId: params.property.ownerId,
+      raisedBy: params.raisedBy,
+      raisedByRole: params.raisedByRole,
+      participantIds: params.property.participantIds,
+      reason: params.reason.trim().slice(0, 1500),
+      status: 'open',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    batch.update(doc(db, 'visual_findings', params.finding.id), {
+      reviewStatus: 'disputed',
+      reviewedBy: params.raisedBy,
+      updatedAt: serverTimestamp(),
+    });
+    await batch.commit();
+
+    await appendAuditLog({
+      property: params.property,
+      inspectionId: params.finding.inspectionId,
+      actorUid: params.raisedBy,
+      action: 'DISPUTE_OPENED',
+      entityType: 'dispute',
+      entityId: id,
+      summary: `Opened dispute on ${params.finding.surface}: ${params.reason.slice(0, 180)}`,
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `disputes/${id}`);
+  }
+}
+
+export async function resolveDisputeRecord(params: {
+  property: Property;
+  dispute: Dispute;
+  resolvedBy: string;
+  resolutionNote: string;
+}): Promise<void> {
+  const path = `disputes/${params.dispute.id}`;
+  try {
+    const batch = writeBatch(db);
+    batch.update(doc(db, 'disputes', params.dispute.id), {
+      status: 'resolved',
+      resolutionNote: params.resolutionNote.trim().slice(0, 1500),
+      resolvedBy: params.resolvedBy,
+      updatedAt: serverTimestamp(),
+    });
+    batch.update(doc(db, 'visual_findings', params.dispute.findingId), {
+      reviewStatus: 'resolved',
+      reviewedBy: params.resolvedBy,
+      updatedAt: serverTimestamp(),
+    });
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function signInspectionRecord(params: {
+  property: Property;
+  inspection: Inspection;
+  signerUid: string;
+  signerSide: 'landlord' | 'tenant';
+}): Promise<void> {
+  const path = `inspections/${params.inspection.id}`;
+  const nowIso = new Date().toISOString();
+  try {
+    if (params.signerSide === 'landlord') {
+      await updateDoc(doc(db, 'inspections', params.inspection.id), {
+        landlordSignedBy: params.signerUid,
+        landlordSignedAt: nowIso,
+        status: params.inspection.status === 'draft' ? 'pending_review' : params.inspection.status,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await updateDoc(doc(db, 'inspections', params.inspection.id), {
+        tenantSignedBy: params.signerUid,
+        tenantSignedAt: nowIso,
+        status: 'pending_review',
+        updatedAt: serverTimestamp(),
+      });
+    }
+    await appendAuditLog({
+      property: params.property,
+      inspectionId: params.inspection.id,
+      actorUid: params.signerUid,
+      action: `${params.signerSide.toUpperCase()}_SIGNED`,
+      entityType: 'inspection',
+      entityId: params.inspection.id,
+      summary: `Recorded ${params.signerSide} digital acknowledgement at ${nowIso}.`,
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function finalizeAndSealInspection(params: {
+  property: Property;
+  inspection: Inspection;
+  actorUid: string;
+  manifestSha256: string;
+  imageCount: number;
+  findingCount: number;
+}): Promise<void> {
+  const recId = makeId('evr');
+  try {
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'evidence_records', recId), {
+      id: recId,
+      propertyId: params.property.id,
+      inspectionId: params.inspection.id,
+      ownerId: params.property.ownerId,
+      sealedBy: params.actorUid,
+      participantIds: params.property.participantIds,
+      manifestSha256: params.manifestSha256,
+      imageCount: params.imageCount,
+      findingCount: params.findingCount,
+      version: params.inspection.version,
+      createdAt: serverTimestamp(),
+    });
+    batch.update(doc(db, 'inspections', params.inspection.id), {
+      status: 'finalized',
+      verifiedEventAt: new Date().toISOString(),
+      updatedAt: serverTimestamp(),
+    });
+    await batch.commit();
+
+    await appendAuditLog({
+      property: params.property,
+      inspectionId: params.inspection.id,
+      actorUid: params.actorUid,
+      action: 'INSPECTION_FINALIZED_AND_SEALED',
+      entityType: 'evidence_record',
+      entityId: recId,
+      summary: `Finalized and sealed inspection v${params.inspection.version} (Manifest SHA-256 ${params.manifestSha256.slice(0, 16)}…). Record is now locked.`,
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `evidence_records/${recId}`);
+  }
+}
+
+export async function saveGeneratedReportMetadata(params: {
+  property: Property;
+  inspection: Inspection;
+  generatedBy: string;
+  reportId: string;
+  pdfSha256: string;
+  downloadUrl: string;
+  shareExpiresAt: string;
+  verificationStatus: 'verified' | 'flagged';
+  unresolvedCount: number;
+}): Promise<void> {
+  const path = `reports/${params.reportId}`;
+  try {
+    await setDoc(doc(db, 'reports', params.reportId), {
+      id: params.reportId,
+      propertyId: params.property.id,
+      inspectionId: params.inspection.id,
+      ownerId: params.property.ownerId,
+      generatedBy: params.generatedBy,
+      participantIds: params.property.participantIds,
+      title: `${params.property.name} — ${params.inspection.title}`,
+      verificationStatus: params.verificationStatus,
+      pdfSha256: params.pdfSha256,
+      downloadUrl: params.downloadUrl,
+      shareExpiresAt: params.shareExpiresAt,
+      unresolvedCount: params.unresolvedCount,
+      createdAt: serverTimestamp(),
+    });
+    await appendAuditLog({
+      property: params.property,
+      inspectionId: params.inspection.id,
+      actorUid: params.generatedBy,
+      action: 'PDF_REPORT_GENERATED',
+      entityType: 'report',
+      entityId: params.reportId,
+      summary: `Generated verified PDF report (${params.verificationStatus}, SHA-256 ${params.pdfSha256.slice(0, 12)}…).`,
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+// ------------------------------------------------------------------
+// Explicit User-Triggered Demo Workspace Seeder (Clearly Marked Demo)
+// ------------------------------------------------------------------
+export async function createDemoWorkspaceForUser(uid: string, displayName: string): Promise<string> {
+  const propId = makeId('prop_demo');
+  const moveInId = makeId('insp_demo_in');
+  const moveOutId = makeId('insp_demo_out');
+
+  const seeded = await seedDemoEvidenceAssets({
+    propertyId: propId,
+    moveInInspectionId: moveInId,
+    moveOutInspectionId: moveOutId,
+  });
+
+  const property: Property = {
+    id: propId,
+    ownerId: uid,
+    name: 'The Cedars — Unit 4B (Demo Workspace)',
+    address: '418 Cedar Terrace, Portland, OR 97205',
+    unitNumber: 'Unit 4B',
+    propertyType: 'apartment',
+    coverImageUrl: '/src/assets/images/demo_property_exterior_1797846260226.jpg',
+    managerIds: [],
+    tenantIds: [],
+    tenantEmails: ['alex.rivera.demo@example.com'],
+    participantIds: [uid],
+    isDemo: true,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+
+  const livingRoomId = makeId('room_demo');
+  const kitchenRoomId = makeId('room_demo');
+  const bedroomRoomId = makeId('room_demo');
+
+  const batch = writeBatch(db);
+  batch.set(doc(db, 'properties', propId), property);
+
+  const rooms: Room[] = [
+    {
+      id: livingRoomId,
+      propertyId: propId,
+      ownerId: uid,
+      participantIds: [uid],
+      name: 'Living Room',
+      roomType: 'living_room',
+      description: 'South-facing living area with natural oak flooring and double-pane windows.',
+      fixtures: ['Oak hardwood flooring', 'Double-pane windows & blinds', 'Flush ceiling fixture', 'Baseboard heater'],
+      checklistItems: ROOM_CHECKLIST_TEMPLATES.living_room,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    },
+    {
+      id: kitchenRoomId,
+      propertyId: propId,
+      ownerId: uid,
+      participantIds: [uid],
+      name: 'Kitchen',
+      roomType: 'kitchen',
+      description: 'Open galley kitchen with quartz countertops, subway tile backsplash, and matte cabinetry.',
+      fixtures: ['Quartz countertop', 'Stainless steel sink & chrome faucet', 'Upper matte cabinets', 'Range & dishwasher'],
+      checklistItems: ROOM_CHECKLIST_TEMPLATES.kitchen,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    },
+    {
+      id: bedroomRoomId,
+      propertyId: propId,
+      ownerId: uid,
+      participantIds: [uid],
+      name: 'Master Bedroom',
+      roomType: 'bedroom',
+      description: 'Primary bedroom with low-pile neutral carpet and double sliding closet doors.',
+      fixtures: ['Low-pile neutral carpet', 'Double sliding closet doors', 'Vinyl window & blinds'],
+      checklistItems: ROOM_CHECKLIST_TEMPLATES.bedroom,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    },
+  ];
+
+  for (const r of rooms) {
+    batch.set(doc(db, 'rooms', r.id), r);
+  }
+
+  // Move-in baseline inspection (finalized)
+  batch.set(doc(db, 'inspections', moveInId), {
+    id: moveInId,
+    propertyId: propId,
+    ownerId: uid,
+    createdBy: uid,
+    participantIds: [uid],
+    type: 'move_in',
+    title: 'Move-In Baseline Inspection (Demo)',
+    status: 'finalized',
+    version: 1,
+    landlordSignedBy: uid,
+    landlordSignedAt: new Date(Date.now() - 86400000 * 180).toISOString(),
+    verifiedEventAt: new Date(Date.now() - 86400000 * 180).toISOString(),
+    summary: 'Clean move-in baseline established across Living Room, Kitchen, and Master Bedroom with verified sharp captures.',
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+
+  // Move-out inspection (pending review so user can inspect, run Gemini, comment, dispute & generate PDF)
+  batch.set(doc(db, 'inspections', moveOutId), {
+    id: moveOutId,
+    propertyId: propId,
+    ownerId: uid,
+    createdBy: uid,
+    participantIds: [uid],
+    type: 'move_out',
+    title: 'Move-Out Condition Inspection (Demo)',
+    baselineInspectionId: moveInId,
+    status: 'pending_review',
+    version: 1,
+    summary: 'Move-out comparison detected observable wall cracking and floor scuffing in Living Room, plus a ceiling water stain in Kitchen. Pending landlord-tenant review.',
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+
+  // Save seeded demo images
+  const imgEntries: Array<{ data: any; roomId: string; inspectionId: string }> = [
+    { data: seeded.images.living_before, roomId: livingRoomId, inspectionId: moveInId },
+    { data: seeded.images.kitchen_before, roomId: kitchenRoomId, inspectionId: moveInId },
+    { data: seeded.images.bedroom_before, roomId: bedroomRoomId, inspectionId: moveInId },
+    { data: seeded.images.living_after, roomId: livingRoomId, inspectionId: moveOutId },
+    { data: seeded.images.kitchen_after, roomId: kitchenRoomId, inspectionId: moveOutId },
+  ];
+
+  for (const entry of imgEntries) {
+    batch.set(doc(db, 'inspection_images', entry.data.id), {
+      id: entry.data.id,
+      propertyId: propId,
+      inspectionId: entry.inspectionId,
+      roomId: entry.roomId,
+      ownerId: uid,
+      uploadedBy: uid,
+      participantIds: [uid],
+      surfaceTag: entry.data.surfaceTag,
+      viewpointLabel: entry.data.viewpointLabel,
+      fileUrl: entry.data.fileUrl,
+      storageKey: entry.data.storageKey,
+      sha256: entry.data.sha256,
+      dHash: entry.data.dHash,
+      mimeType: entry.data.mimeType,
+      fileSizeBytes: entry.data.fileSizeBytes,
+      width: entry.data.width,
+      height: entry.data.height,
+      serverUploadedAt: entry.data.serverUploadedAt,
+      qualityStatus: entry.data.qualityStatus,
+      qualityScore: entry.data.qualityScore,
+      blurVariance: entry.data.blurVariance,
+      brightnessMean: entry.data.brightnessMean,
+      qualityNotes: entry.data.qualityNotes,
+      isDuplicate: false,
+      createdAt: serverTimestamp(),
+    });
+  }
+
+  // Save genuine CV-derived demo findings (users can also re-run live Gemini six-seat analysis anytime)
+  const f1Id = makeId('fnd_demo');
+  const f2Id = makeId('fnd_demo');
+
+  batch.set(doc(db, 'visual_findings', f1Id), {
+    id: f1Id,
+    propertyId: propId,
+    inspectionId: moveOutId,
+    roomId: livingRoomId,
+    ownerId: uid,
+    participantIds: [uid],
+    baselineImageId: seeded.images.living_before.id,
+    currentImageId: seeded.images.living_after.id,
+    heatmapUrl: seeded.comparisons.living.heatmapUrl,
+    classification: 'NEW_DAMAGE',
+    surface: 'Left Plaster Wall & Oak Flooring',
+    observation:
+      'Vertical plaster wall fissure and dark horizontal scuff marks are visible along the left wall near the window frame, accompanied by dark surface abrasions across the foreground oak planks not present in the move-in baseline.',
+    uncertaintyNote:
+      'Camera angle shifted slightly right compared to baseline; run live Gemini Six-Seat Analysis or confirm wall depth in person.',
+    confidence: 0.87,
+    ssimScore: seeded.comparisons.living.ssimScore,
+    alignmentStatus: seeded.comparisons.living.alignmentStatus,
+    regions: seeded.comparisons.living.regions,
+    auditStatus: 'pass',
+    auditNotes: `Verified: references photo ${seeded.images.living_after.id} (SHA-256 ${seeded.images.living_after.sha256.slice(0, 12)}…).`,
+    reviewStatus: 'pending',
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+
+  batch.set(doc(db, 'visual_findings', f2Id), {
+    id: f2Id,
+    propertyId: propId,
+    inspectionId: moveOutId,
+    roomId: kitchenRoomId,
+    ownerId: uid,
+    participantIds: [uid],
+    baselineImageId: seeded.images.kitchen_before.id,
+    currentImageId: seeded.images.kitchen_after.id,
+    heatmapUrl: seeded.comparisons.kitchen.heatmapUrl,
+    classification: 'NEW_DAMAGE',
+    surface: 'Kitchen Ceiling & Sink Backsplash',
+    observation:
+      'A circular brownish water discoloration stain is visible on the white ceiling surface above the upper cabinets, alongside localized staining on the tile backsplash right of the sink.',
+    uncertaintyNote:
+      'Overhead plumbing inspection is required to determine moisture source; photographs document visible surface discoloration only.',
+    confidence: 0.89,
+    ssimScore: seeded.comparisons.kitchen.ssimScore,
+    alignmentStatus: seeded.comparisons.kitchen.alignmentStatus,
+    regions: seeded.comparisons.kitchen.regions,
+    auditStatus: 'pass',
+    auditNotes: `Verified: references photo ${seeded.images.kitchen_after.id} (SHA-256 ${seeded.images.kitchen_after.sha256.slice(0, 12)}…).`,
+    reviewStatus: 'pending',
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+
+  // Initial demo comment
+  const cmtId = makeId('cmt_demo');
+  batch.set(doc(db, 'comments', cmtId), {
+    id: cmtId,
+    propertyId: propId,
+    inspectionId: moveOutId,
+    findingId: f2Id,
+    ownerId: uid,
+    authorId: uid,
+    authorName: displayName || 'Property Manager',
+    authorRole: 'property_manager',
+    participantIds: [uid],
+    body: 'Scheduled building plumber check for upper unit drainage pipe to inspect ceiling moisture source before finalizing move-out review.',
+    createdAt: serverTimestamp(),
+  });
+
+  await batch.commit();
+  return propId;
+}
