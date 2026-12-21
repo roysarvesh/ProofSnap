@@ -1,0 +1,53 @@
+[
+  {
+    "id": "CMT-001",
+    "propertyId": "PROP-001",
+    "inspectionId": "INSP-003",
+    "findingId": "FIND-002",
+    "ownerId": "demo_lld_ananya",
+    "authorId": "demo_tnt_arjun",
+    "authorName": "Arjun Verma",
+    "authorRole": "tenant",
+    "participantIds": [
+      "demo_lld_ananya",
+      "demo_mgr_rahul",
+      "demo_tnt_arjun"
+    ],
+    "body": "I am requesting manual review of FIND-002. In the move-in lighting the corner near the curtain rod looked smooth, but I did not mount anything on that wall during my stay.",
+    "createdAt": "2026-12-01T16:12:00+05:30"
+  },
+  {
+    "id": "CMT-002",
+    "propertyId": "PROP-001",
+    "inspectionId": "INSP-003",
+    "findingId": "FIND-002",
+    "ownerId": "demo_lld_ananya",
+    "authorId": "demo_lld_ananya",
+    "authorName": "Ananya Mehta",
+    "authorRole": "landlord",
+    "participantIds": [
+      "demo_lld_ananya",
+      "demo_mgr_rahul",
+      "demo_tnt_arjun"
+    ],
+    "body": "Thank you for flagging this, Arjun. Looking at IMG-001 (01 Oct 2026) and IMG-002 (01 Nov 2026), the wall surface appears smooth prior to December. Let us have Rahul inspect the plaster depth in person before closing the move-out record.",
+    "createdAt": "2026-12-01T16:45:00+05:30"
+  },
+  {
+    "id": "CMT-003",
+    "propertyId": "PROP-001",
+    "inspectionId": "INSP-003",
+    "findingId": "FIND-002",
+    "ownerId": "demo_lld_ananya",
+    "authorId": "demo_mgr_rahul",
+    "authorName": "Rahul Sharma",
+    "authorRole": "property_manager",
+    "participantIds": [
+      "demo_lld_ananya",
+      "demo_mgr_rahul",
+      "demo_tnt_arjun"
+    ],
+    "body": "Scheduled on-site neutral review for 03 Dec 2026. Both move-in (IMG-001) and move-out (IMG-003) originals remain preserved with intact SHA-256 hashes.",
+    "createdAt": "2026-12-01T17:05:00+05:30"
+  }
+]

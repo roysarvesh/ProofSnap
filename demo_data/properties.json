@@ -1,0 +1,144 @@
+[
+  {
+    "id": "PROP-001",
+    "ownerId": "demo_lld_ananya",
+    "name": "Green Residency",
+    "address": "Sector 45, Gurugram, Haryana",
+    "unitNumber": "Tower B, Flat 604",
+    "propertyType": "apartment",
+    "bhkLabel": "2 BHK Apartment",
+    "occupancyStatus": "Occupied",
+    "landlordName": "Ananya Mehta",
+    "tenantName": "Arjun Verma",
+    "nextInspectionDate": "2026-12-15T11:00:00+05:30",
+    "coverImageUrl": "/api/files/demo_image?key=cover_exterior.jpg&exp=1800442653&sig=9e455d26b577428fe210831f2ab98e2cbe5d3c7eac2ea1ceb26b9c11f9195bed",
+    "managerIds": [
+      "demo_mgr_rahul"
+    ],
+    "tenantIds": [
+      "demo_tnt_arjun"
+    ],
+    "tenantEmails": [
+      "arjun.tenant@proofsnap.demo"
+    ],
+    "participantIds": [
+      "demo_lld_ananya",
+      "demo_mgr_rahul",
+      "demo_tnt_arjun"
+    ],
+    "isDemo": true,
+    "demoLabel": "DEMO DATA",
+    "createdAt": "2026-09-25T10:00:00+05:30",
+    "updatedAt": "2026-12-01T15:30:00+05:30"
+  },
+  {
+    "id": "PROP-002",
+    "ownerId": "demo_lld_ananya",
+    "name": "Skyline Heights",
+    "address": "Sector 62, Noida, Uttar Pradesh",
+    "unitNumber": "Wing A, Flat 1202",
+    "propertyType": "apartment",
+    "bhkLabel": "3 BHK Apartment",
+    "occupancyStatus": "Occupied",
+    "landlordName": "Ananya Mehta",
+    "tenantName": "Priya Kapoor",
+    "nextInspectionDate": "2026-12-20T10:30:00+05:30",
+    "coverImageUrl": "/api/files/demo_image?key=cover_exterior.jpg&exp=1800442653&sig=9e455d26b577428fe210831f2ab98e2cbe5d3c7eac2ea1ceb26b9c11f9195bed",
+    "managerIds": [
+      "demo_mgr_rahul"
+    ],
+    "tenantIds": [
+      "demo_tnt_priya"
+    ],
+    "tenantEmails": [
+      "priya.tenant@proofsnap.demo"
+    ],
+    "participantIds": [
+      "demo_lld_ananya",
+      "demo_mgr_rahul",
+      "demo_tnt_priya"
+    ],
+    "isDemo": true,
+    "demoLabel": "DEMO DATA",
+    "createdAt": "2026-09-10T09:30:00+05:30",
+    "updatedAt": "2026-11-24T17:00:00+05:30"
+  },
+  {
+    "id": "PROP-003",
+    "ownerId": "demo_lld_ananya",
+    "name": "Urban Nest",
+    "address": "Sector 12, Dwarka, New Delhi",
+    "unitNumber": "Flat 305",
+    "propertyType": "apartment",
+    "bhkLabel": "1 BHK Apartment",
+    "occupancyStatus": "Vacant",
+    "landlordName": "Ananya Mehta",
+    "nextInspectionDate": "2026-12-22T14:00:00+05:30",
+    "coverImageUrl": "/api/files/demo_image?key=cover_exterior.jpg&exp=1800442653&sig=9e455d26b577428fe210831f2ab98e2cbe5d3c7eac2ea1ceb26b9c11f9195bed",
+    "managerIds": [
+      "demo_mgr_rahul"
+    ],
+    "tenantIds": [],
+    "tenantEmails": [],
+    "participantIds": [
+      "demo_lld_ananya",
+      "demo_mgr_rahul"
+    ],
+    "isDemo": true,
+    "demoLabel": "DEMO DATA",
+    "createdAt": "2026-08-20T11:00:00+05:30",
+    "updatedAt": "2026-11-18T19:00:00+05:30"
+  },
+  {
+    "id": "PROP-004",
+    "ownerId": "demo_lld_ananya",
+    "name": "Maple Residency",
+    "address": "Indirapuram, Ghaziabad, Uttar Pradesh",
+    "unitNumber": "Tower C, Flat 803",
+    "propertyType": "apartment",
+    "bhkLabel": "2 BHK Apartment",
+    "occupancyStatus": "Inspection Pending",
+    "landlordName": "Ananya Mehta",
+    "nextInspectionDate": "2026-12-10T11:30:00+05:30",
+    "coverImageUrl": "/api/files/demo_image?key=cover_exterior.jpg&exp=1800442653&sig=9e455d26b577428fe210831f2ab98e2cbe5d3c7eac2ea1ceb26b9c11f9195bed",
+    "managerIds": [
+      "demo_mgr_rahul"
+    ],
+    "tenantIds": [],
+    "tenantEmails": [],
+    "participantIds": [
+      "demo_lld_ananya",
+      "demo_mgr_rahul"
+    ],
+    "isDemo": true,
+    "demoLabel": "DEMO DATA",
+    "createdAt": "2026-09-01T10:15:00+05:30",
+    "updatedAt": "2026-11-20T16:30:00+05:30"
+  },
+  {
+    "id": "PROP-005",
+    "ownerId": "demo_lld_ananya",
+    "name": "Lakeview Homes",
+    "address": "Sector Omega II, Greater Noida",
+    "unitNumber": "Villa Apt 401",
+    "propertyType": "apartment",
+    "bhkLabel": "3 BHK Apartment",
+    "occupancyStatus": "Vacant",
+    "landlordName": "Ananya Mehta",
+    "nextInspectionDate": "2026-12-28T10:00:00+05:30",
+    "coverImageUrl": "/api/files/demo_image?key=cover_exterior.jpg&exp=1800442653&sig=9e455d26b577428fe210831f2ab98e2cbe5d3c7eac2ea1ceb26b9c11f9195bed",
+    "managerIds": [
+      "demo_mgr_rahul"
+    ],
+    "tenantIds": [],
+    "tenantEmails": [],
+    "participantIds": [
+      "demo_lld_ananya",
+      "demo_mgr_rahul"
+    ],
+    "isDemo": true,
+    "demoLabel": "DEMO DATA",
+    "createdAt": "2026-09-05T12:00:00+05:30",
+    "updatedAt": "2026-11-25T11:00:00+05:30"
+  }
+]

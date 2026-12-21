@@ -1,0 +1,222 @@
+[
+  {
+    "id": "RPT-DEMO-01",
+    "propertyId": "PROP-001",
+    "inspectionId": "INSP-001",
+    "ownerId": "demo_lld_ananya",
+    "generatedBy": "demo_mgr_rahul",
+    "participantIds": [
+      "demo_lld_ananya",
+      "demo_mgr_rahul",
+      "demo_tnt_arjun"
+    ],
+    "title": "01. Move-In Inspection Report — Green Residency (PROP-001)",
+    "reportType": "move_in_inspection",
+    "verificationStatus": "verified",
+    "pdfSha256": "f5d8cf983516e62cdeb6225207d0566c863571a3a8599ec28e5b17fee81dd386",
+    "downloadUrl": "/api/files/demo_report?key=01_move_in_inspection_green_residency.pdf&exp=1800442658&sig=2dc98ee1b1de1254d06e383650d4d4b3a88eaefb5f93b83ef96e52a281ced7c3",
+    "shareExpiresAt": "2027-01-20T10:57:38.000Z",
+    "unresolvedCount": 0,
+    "isDemo": true,
+    "demoLabel": "DEMONSTRATION DATA - NOT A REAL INSPECTION",
+    "createdAt": "2026-12-02T10:00:00+05:30"
+  },
+  {
+    "id": "RPT-DEMO-02",
+    "propertyId": "PROP-001",
+    "inspectionId": "INSP-003",
+    "ownerId": "demo_lld_ananya",
+    "generatedBy": "demo_mgr_rahul",
+    "participantIds": [
+      "demo_lld_ananya",
+      "demo_mgr_rahul",
+      "demo_tnt_arjun"
+    ],
+    "title": "02. Move-Out Inspection Report — Green Residency (PROP-001)",
+    "reportType": "move_out_inspection",
+    "verificationStatus": "flagged",
+    "pdfSha256": "b726416582f7e7d5c3f234a3a65176083997a16d36e9eb6861de6a7263f9bdc6",
+    "downloadUrl": "/api/files/demo_report?key=02_move_out_inspection_green_residency.pdf&exp=1800442658&sig=8665869f122aee3a7cc7e0d91c18cce8b72c880a78667dd9c627e3238770f465",
+    "shareExpiresAt": "2027-01-20T10:57:38.000Z",
+    "unresolvedCount": 1,
+    "isDemo": true,
+    "demoLabel": "DEMONSTRATION DATA - NOT A REAL INSPECTION",
+    "createdAt": "2026-12-02T10:00:00+05:30"
+  },
+  {
+    "id": "RPT-DEMO-03",
+    "propertyId": "PROP-001",
+    "inspectionId": "INSP-003",
+    "ownerId": "demo_lld_ananya",
+    "generatedBy": "demo_mgr_rahul",
+    "participantIds": [
+      "demo_lld_ananya",
+      "demo_mgr_rahul",
+      "demo_tnt_arjun"
+    ],
+    "title": "03. Before-and-After Visual Comparison Report — Living Room & Kitchen",
+    "reportType": "before_after_comparison",
+    "verificationStatus": "flagged",
+    "pdfSha256": "5dbeb06c9d1f4729688a54b505edef865207db6a0bfc71460fce88d0811f3392",
+    "downloadUrl": "/api/files/demo_report?key=03_before_after_comparison_green_residency.pdf&exp=1800442658&sig=17f4a16f1dfdb27e4e24a8fa56d359ccae9813add0ffc3fddd86d7a0835c4f41",
+    "shareExpiresAt": "2027-01-20T10:57:38.000Z",
+    "unresolvedCount": 1,
+    "isDemo": true,
+    "demoLabel": "DEMONSTRATION DATA - NOT A REAL INSPECTION",
+    "createdAt": "2026-12-02T10:00:00+05:30"
+  },
+  {
+    "id": "RPT-DEMO-04",
+    "propertyId": "PROP-001",
+    "inspectionId": "INSP-010",
+    "ownerId": "demo_lld_ananya",
+    "generatedBy": "demo_mgr_rahul",
+    "participantIds": [
+      "demo_lld_ananya",
+      "demo_mgr_rahul",
+      "demo_tnt_arjun"
+    ],
+    "title": "04. ProofSnap Image Trust Analyzer — Provenance & Forensics Report",
+    "reportType": "image_authenticity_assessment",
+    "verificationStatus": "flagged",
+    "pdfSha256": "9b8f66390910ca612007a8695c04fe394c9f95918bb4191cac5ae6b72ad8ebde",
+    "downloadUrl": "/api/files/demo_report?key=04_image_authenticity_assessment.pdf&exp=1800442658&sig=fa16bac2e2ae177985e0a2e0fb3f3c5945b6183ab5290cb2bb91196b87d12439",
+    "shareExpiresAt": "2027-01-20T10:57:38.000Z",
+    "unresolvedCount": 2,
+    "isDemo": true,
+    "demoLabel": "DEMONSTRATION DATA - NOT A REAL INSPECTION",
+    "createdAt": "2026-12-02T10:00:00+05:30"
+  },
+  {
+    "id": "RPT-DEMO-05",
+    "propertyId": "PROP-001",
+    "inspectionId": "INSP-003",
+    "ownerId": "demo_lld_ananya",
+    "generatedBy": "demo_mgr_rahul",
+    "participantIds": [
+      "demo_lld_ananya",
+      "demo_mgr_rahul",
+      "demo_tnt_arjun"
+    ],
+    "title": "05. Property Evidence Timeline — Green Residency Living Room",
+    "reportType": "evidence_timeline",
+    "verificationStatus": "verified",
+    "pdfSha256": "731de161ab2cd485f39f6fcee89010fdb6e16ecf0b34d863f4ffc1582285d236",
+    "downloadUrl": "/api/files/demo_report?key=05_evidence_timeline_green_residency.pdf&exp=1800442658&sig=06461a64c3650dc1204e53fb7950850741d9449cbc467d77268a804c8effc54d",
+    "shareExpiresAt": "2027-01-20T10:57:38.000Z",
+    "unresolvedCount": 0,
+    "isDemo": true,
+    "demoLabel": "DEMONSTRATION DATA - NOT A REAL INSPECTION",
+    "createdAt": "2026-12-02T10:00:00+05:30"
+  },
+  {
+    "id": "RPT-DEMO-06",
+    "propertyId": "PROP-001",
+    "inspectionId": "INSP-003",
+    "ownerId": "demo_lld_ananya",
+    "generatedBy": "demo_mgr_rahul",
+    "participantIds": [
+      "demo_lld_ananya",
+      "demo_mgr_rahul",
+      "demo_tnt_arjun"
+    ],
+    "title": "06. Neutral Dispute Evidence Report — Green Residency Living Room Wall Crack",
+    "reportType": "dispute_report",
+    "verificationStatus": "flagged",
+    "pdfSha256": "1b21192ee5d6f0a4d690200ffa004638b4b735f0788b3df8cbebbfa4eaf8e169",
+    "downloadUrl": "/api/files/demo_report?key=06_dispute_evidence_report_wall_crack.pdf&exp=1800442658&sig=932a2429a438366cdc811582496bfe60680be2fe932dd373d3be2924504e7aa2",
+    "shareExpiresAt": "2027-01-20T10:57:38.000Z",
+    "unresolvedCount": 1,
+    "isDemo": true,
+    "demoLabel": "DEMONSTRATION DATA - NOT A REAL INSPECTION",
+    "createdAt": "2026-12-02T10:00:00+05:30"
+  },
+  {
+    "id": "RPT-DEMO-07",
+    "propertyId": "PROP-001",
+    "inspectionId": "INSP-003",
+    "ownerId": "demo_lld_ananya",
+    "generatedBy": "demo_mgr_rahul",
+    "participantIds": [
+      "demo_lld_ananya",
+      "demo_mgr_rahul",
+      "demo_tnt_arjun"
+    ],
+    "title": "07. Tenant Inspection Summary — Arjun Verma (Green Residency)",
+    "reportType": "tenant_summary",
+    "verificationStatus": "flagged",
+    "pdfSha256": "2d6394ad5075309cd67527d2336b5375c24e234c18ad5303be2a3ac7aeac22bf",
+    "downloadUrl": "/api/files/demo_report?key=07_tenant_inspection_summary_arjun_verma.pdf&exp=1800442658&sig=ee906cf422d089a58d7ce6b6e94c62db37bfa55ea5215ea64706615831ad52b4",
+    "shareExpiresAt": "2027-01-20T10:57:38.000Z",
+    "unresolvedCount": 1,
+    "isDemo": true,
+    "demoLabel": "DEMONSTRATION DATA - NOT A REAL INSPECTION",
+    "createdAt": "2026-12-02T10:00:00+05:30"
+  },
+  {
+    "id": "RPT-DEMO-08",
+    "propertyId": "PROP-001",
+    "inspectionId": "INSP-003",
+    "ownerId": "demo_lld_ananya",
+    "generatedBy": "demo_mgr_rahul",
+    "participantIds": [
+      "demo_lld_ananya",
+      "demo_mgr_rahul",
+      "demo_tnt_arjun"
+    ],
+    "title": "08. Landlord Portfolio Summary — Ananya Mehta (5 Properties)",
+    "reportType": "landlord_summary",
+    "verificationStatus": "verified",
+    "pdfSha256": "8efeea28f6ea3aa3dab6a08d671ad77675dc87536b5837830a4779db420ae56e",
+    "downloadUrl": "/api/files/demo_report?key=08_landlord_property_summary_ananya_mehta.pdf&exp=1800442658&sig=5a77d978464558112fdc84a8a135806ffb6ab2f7e9c7719efc898028390b8733",
+    "shareExpiresAt": "2027-01-20T10:57:38.000Z",
+    "unresolvedCount": 1,
+    "isDemo": true,
+    "demoLabel": "DEMONSTRATION DATA - NOT A REAL INSPECTION",
+    "createdAt": "2026-12-02T10:00:00+05:30"
+  },
+  {
+    "id": "RPT-DEMO-09",
+    "propertyId": "PROP-001",
+    "inspectionId": "INSP-003",
+    "ownerId": "demo_lld_ananya",
+    "generatedBy": "demo_mgr_rahul",
+    "participantIds": [
+      "demo_lld_ananya",
+      "demo_mgr_rahul",
+      "demo_tnt_arjun"
+    ],
+    "title": "09. Six-Seat Agent Orchestration Execution Report",
+    "reportType": "agent_execution_report",
+    "verificationStatus": "verified",
+    "pdfSha256": "76cc7a61456875731ebddf5f57c2386adfdd4f6aea1070e2e1851ac016dd0f05",
+    "downloadUrl": "/api/files/demo_report?key=09_six_seat_agent_execution_report.pdf&exp=1800442658&sig=2f25bef5eb84806cdc20140aa771126f24139678ac25e821483b8517da529e9c",
+    "shareExpiresAt": "2027-01-20T10:57:38.000Z",
+    "unresolvedCount": 0,
+    "isDemo": true,
+    "demoLabel": "DEMONSTRATION DATA - NOT A REAL INSPECTION",
+    "createdAt": "2026-12-02T10:00:00+05:30"
+  },
+  {
+    "id": "RPT-DEMO-10",
+    "propertyId": "PROP-001",
+    "inspectionId": "INSP-003",
+    "ownerId": "demo_lld_ananya",
+    "generatedBy": "demo_mgr_rahul",
+    "participantIds": [
+      "demo_lld_ananya",
+      "demo_mgr_rahul",
+      "demo_tnt_arjun"
+    ],
+    "title": "10. Append-Only Evidence Audit & Hash-Chain Verification Report",
+    "reportType": "evidence_audit_report",
+    "verificationStatus": "verified",
+    "pdfSha256": "14460c55e456921a33e1233c1b73f5cbf6d4e3ec354daa59807953da31c2f1b4",
+    "downloadUrl": "/api/files/demo_report?key=10_evidence_audit_chain_report.pdf&exp=1800442658&sig=cb4962dcb81cb72e5d7da031b165c3b170c7f850d95a221c3c0a9d55c28691c8",
+    "shareExpiresAt": "2027-01-20T10:57:38.000Z",
+    "unresolvedCount": 0,
+    "isDemo": true,
+    "demoLabel": "DEMONSTRATION DATA - NOT A REAL INSPECTION",
+    "createdAt": "2026-12-02T10:00:00+05:30"
+  }
+]

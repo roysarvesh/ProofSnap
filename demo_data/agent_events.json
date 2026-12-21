@@ -1,0 +1,46 @@
+[
+  {
+    "id": "AEV-001",
+    "runId": "RUN-DEMO-001",
+    "propertyId": "PROP-001",
+    "inspectionId": "INSP-003",
+    "ownerId": "demo_lld_ananya",
+    "actorUid": "demo_mgr_rahul",
+    "participantIds": [
+      "demo_lld_ananya",
+      "demo_mgr_rahul",
+      "demo_tnt_arjun"
+    ],
+    "seat": "inspection_coordinator",
+    "task": "Coordinate INSP-003 Move-Out vs INSP-001 Baseline",
+    "status": "Done",
+    "durationMs": 42,
+    "retries": 0,
+    "outputSummary": "Validated 2 current captures and matched 2 room baselines.",
+    "handoffTo": "capture_quality",
+    "nextGate": "Capture clarity & duplicate check",
+    "createdAt": "2026-12-01T15:25:01+05:30"
+  },
+  {
+    "id": "AEV-002",
+    "runId": "RUN-DEMO-001",
+    "propertyId": "PROP-001",
+    "inspectionId": "INSP-003",
+    "ownerId": "demo_lld_ananya",
+    "actorUid": "demo_mgr_rahul",
+    "participantIds": [
+      "demo_lld_ananya",
+      "demo_mgr_rahul",
+      "demo_tnt_arjun"
+    ],
+    "seat": "evidence_auditor",
+    "task": "Audit hashes, timestamps & neutrality",
+    "status": "Done",
+    "durationMs": 190,
+    "retries": 0,
+    "outputSummary": "All observations reference verified image IDs and SHA-256 checksums without assigning fault.",
+    "handoffTo": "report_verification",
+    "nextGate": "Human finalization & dispute resolution",
+    "createdAt": "2026-12-01T15:25:03+05:30"
+  }
+]

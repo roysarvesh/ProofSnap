@@ -321,7 +321,8 @@ export const ReportsPage: React.FC<{
         <h1 className="text-2xl font-semibold text-[#0F1E36]">Evidence Reports</h1>
         <p className="mt-1 text-sm text-[#526071]">
           Download compiled multi-page PDF inspection reports with embedded photographs, heatmaps,
-          SHA-256 checksums, and expiring share URLs.
+          SHA-256 checksums, and expiring share URLs. Demonstration reports are explicitly stamped
+          DEMONSTRATION DATA - NOT A REAL INSPECTION.
         </p>
       </div>
 
@@ -364,11 +365,14 @@ export const ReportsPage: React.FC<{
                       <td className="py-3.5 px-6">
                         <p className="font-medium text-[#0F1E36]">{rpt.title}</p>
                         <p className="text-xs text-[#6B778C]">
-                          {prop?.address || rpt.propertyId} · {rpt.unresolvedCount} unresolved item(s)
+                          {prop?.name || rpt.propertyId} ·{' '}
+                          {rpt.reportType ? `${humanizeLabel(rpt.reportType)} · ` : ''}
+                          {rpt.unresolvedCount} unresolved item(s)
+                          {rpt.isDemo ? ' · DEMONSTRATION DATA - NOT A REAL INSPECTION' : ''}
                         </p>
                       </td>
                       <td
-                        className={`py-3.5 px-4 text-xs font-medium ${
+                        className={`py-3.5 px-4 text-xs font-medium whitespace-nowrap ${
                           rpt.verificationStatus === 'verified'
                             ? 'text-[#0F6B48]'
                             : 'text-[#B45309]'
@@ -376,10 +380,10 @@ export const ReportsPage: React.FC<{
                       >
                         {rpt.verificationStatus === 'verified' ? 'Verified' : 'Flagged for Review'}
                       </td>
-                      <td className="py-3.5 px-4 text-xs font-mono text-[#526071] tabular-nums">
+                      <td className="py-3.5 px-4 text-xs font-mono text-[#526071] tabular-nums whitespace-nowrap">
                         {shortHash(rpt.pdfSha256)}
                       </td>
-                      <td className="py-3.5 px-4 text-xs font-mono text-[#6B778C] tabular-nums">
+                      <td className="py-3.5 px-4 text-xs font-mono text-[#6B778C] tabular-nums whitespace-nowrap">
                         {formatTimestamp(rpt.shareExpiresAt)}
                       </td>
                       <td className="py-3.5 px-6 text-right">
@@ -392,7 +396,7 @@ export const ReportsPage: React.FC<{
                               setCopiedId(rpt.id);
                               setTimeout(() => setCopiedId(null), 2000);
                             }}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs text-[#0F1E36] border border-[#DCD8CE] rounded-lg hover:bg-[#F3F1EC] cursor-pointer"
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs text-[#0F1E36] border border-[#DCD8CE] rounded-lg hover:bg-[#F3F1EC] cursor-pointer whitespace-nowrap"
                           >
                             <Copy className="w-3.5 h-3.5" />
                             <span>{copiedId === rpt.id ? 'Copied' : 'Share Link'}</span>
@@ -401,7 +405,7 @@ export const ReportsPage: React.FC<{
                             href={rpt.downloadUrl}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-white bg-[#157F56] hover:bg-[#0F6B48] rounded-lg"
+                            className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-white bg-[#157F56] hover:bg-[#0F6B48] rounded-lg whitespace-nowrap"
                           >
                             <Download className="w-3.5 h-3.5" />
                             <span>PDF</span>
@@ -421,36 +425,55 @@ export const ReportsPage: React.FC<{
 };
 
 // ------------------------------------------------------------------
-// 4. Team & Access Boundaries Page
+// 4. Team, Access Boundaries & Hash-Chained Audit Trail Page
 // ------------------------------------------------------------------
 export const TeamPage: React.FC<{
   profile: UserProfile;
   properties: Property[];
   auditLogs: AuditLog[];
+  auditVerification?: {
+    valid: boolean;
+    totalEvents: number;
+    brokenAtEventId?: string;
+    headHash: string;
+    disclosure: string;
+  } | null;
   agentRuns: AgentRun[];
+  isDemoSession?: boolean;
   onInviteTenant: (property: Property, email: string) => Promise<void>;
-}> = ({ profile, properties, auditLogs, agentRuns, onInviteTenant }) => {
+  onRefreshAuditVerification?: () => Promise<void>;
+}> = ({
+  profile,
+  properties,
+  auditLogs,
+  auditVerification,
+  agentRuns,
+  isDemoSession = false,
+  onInviteTenant,
+  onRefreshAuditVerification,
+}) => {
   const [targetPropId, setTargetPropId] = useState(properties[0]?.id || '');
   const [inviteEmail, setInviteEmail] = useState('');
   const [notice, setNotice] = useState<string | null>(null);
+  const [verifying, setVerifying] = useState(false);
 
   const isAdmin = profile.role === 'admin' || profile.email === 'sarveshkumarroy007@gmail.com';
   const sortedAudit = [...auditLogs]
     .sort((a, b) => toMillis(b.createdAt) - toMillis(a.createdAt))
-    .slice(0, 20);
+    .slice(0, 30);
 
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-semibold text-[#0F1E36]">Team & Access Boundaries</h1>
+        <h1 className="text-2xl font-semibold text-[#0F1E36]">Team, Access & Hash-Chained Audit</h1>
         <p className="mt-1 text-sm text-[#526071]">
-          Manage shared property invitations across landlords, property managers, and tenants while
-          enforcing strict per-property authorization.
+          Manage shared property boundaries across landlords, property managers, and tenants, and
+          inspect the append-only SHA-256 hash-chained evidence audit trail.
         </p>
       </div>
 
-      {/* Invite Tenant Form */}
-      {properties.length > 0 && (
+      {/* Invite Tenant Form (Production Properties Only) */}
+      {!isDemoSession && properties.length > 0 && profile.role !== 'tenant' && (
         <section className="bg-white border border-[#E6E3DC] rounded-xl p-6">
           <h2 className="text-base font-semibold text-[#0F1E36]">Invite Tenant to Shared Property</h2>
           <p className="mt-1 text-xs text-[#526071]">
@@ -508,41 +531,92 @@ export const TeamPage: React.FC<{
           {properties.map((p) => (
             <div key={p.id} className="px-6 py-4 flex flex-wrap items-center justify-between gap-3">
               <div>
-                <p className="text-sm font-medium text-[#0F1E36]">{p.name}</p>
+                <p className="text-sm font-medium text-[#0F1E36]">
+                  {p.name} ({p.id})
+                </p>
                 <p className="text-xs text-[#6B778C]">
-                  Invited Tenants: {p.tenantEmails.length > 0 ? p.tenantEmails.join(', ') : 'None'}
+                  Tenants: {p.tenantEmails.length > 0 ? p.tenantEmails.join(', ') : 'None assigned'}
+                  {p.occupancyStatus ? ` · Status: ${humanizeLabel(p.occupancyStatus)}` : ''}
                 </p>
               </div>
               <span className="text-xs font-mono text-[#526071] tabular-nums">
-                {p.participantIds.length} active member(s)
+                {p.participantIds.length} authorized participant(s)
               </span>
             </div>
           ))}
         </div>
       </section>
 
-      {/* Append-Only Security Audit Log */}
+      {/* Hash-Chained Append-Only Security Audit Log */}
       <section className="bg-white border border-[#E6E3DC] rounded-xl overflow-hidden">
-        <div className="px-6 py-4 border-b border-[#E6E3DC] flex items-center justify-between">
-          <h2 className="text-base font-semibold text-[#0F1E36]">Append-Only Audit Trail</h2>
-          <span className="text-xs text-[#6B778C] font-mono tabular-nums">
-            {sortedAudit.length} recent events
-          </span>
+        <div className="px-6 py-4 border-b border-[#E6E3DC] flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-base font-semibold text-[#0F1E36]">
+              Hash-Chained Append-Only Audit Trail
+            </h2>
+            {auditVerification && (
+              <p className="mt-0.5 text-xs font-mono tabular-nums">
+                Chain Integrity:{' '}
+                <span
+                  className={
+                    auditVerification.valid ? 'text-[#0F6B48] font-semibold' : 'text-[#B91C1C] font-semibold'
+                  }
+                >
+                  {auditVerification.valid ? 'VALID' : `BROKEN AT ${auditVerification.brokenAtEventId || 'EVENT'}`}
+                </span>{' '}
+                · {auditVerification.totalEvents} linked event(s) · Head:{' '}
+                {shortHash(auditVerification.headHash)}
+              </p>
+            )}
+          </div>
+          {onRefreshAuditVerification && (
+            <button
+              type="button"
+              disabled={verifying}
+              onClick={async () => {
+                setVerifying(true);
+                try {
+                  await onRefreshAuditVerification();
+                } finally {
+                  setVerifying(false);
+                }
+              }}
+              className="px-3 py-1.5 text-xs font-medium text-[#0F1E36] bg-white border border-[#DCD8CE] hover:bg-[#F3F1EC] rounded-lg cursor-pointer"
+            >
+              {verifying ? 'Verifying Chain…' : 'Verify Hash Chain'}
+            </button>
+          )}
         </div>
+
+        {auditVerification?.disclosure && (
+          <div className="px-6 py-3 bg-[#F8F7F4] border-b border-[#EFECE6] text-[11px] text-[#526071] leading-relaxed">
+            <strong className="text-[#0F1E36]">Integrity Boundary Disclosure:</strong>{' '}
+            {auditVerification.disclosure}
+          </div>
+        )}
+
         <div className="divide-y divide-[#EFECE6]">
           {sortedAudit.length === 0 ? (
             <p className="p-6 text-xs text-[#6B778C]">No audit events recorded yet.</p>
           ) : (
             sortedAudit.map((log) => (
-              <div key={log.id} className="px-6 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
-                <div>
-                  <span className="font-mono font-medium text-[#0F1E36]">{log.action}</span>
-                  <span className="mx-2 text-[#97A0AF]">·</span>
-                  <span className="text-[#42526E]">{log.summary}</span>
+              <div key={log.id} className="px-6 py-3.5 space-y-1 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <span className="font-mono font-semibold text-[#0F1E36]">{log.action}</span>
+                    <span className="mx-2 text-[#97A0AF]">·</span>
+                    <span className="text-[#42526E]">{log.summary}</span>
+                  </div>
+                  <span className="font-mono text-[#6B778C] tabular-nums">
+                    {formatTimestamp(log.createdAt)}
+                  </span>
                 </div>
-                <span className="font-mono text-[#6B778C] tabular-nums">
-                  {formatTimestamp(log.createdAt)}
-                </span>
+                {log.eventHash && (
+                  <p className="font-mono text-[11px] text-[#7A869A] tabular-nums">
+                    Prev: {shortHash(log.previousEventHash || 'GENESIS')} → Hash:{' '}
+                    {shortHash(log.eventHash)} · Actor: {log.actorRole ? humanizeLabel(log.actorRole) : log.actorUid}
+                  </p>
+                )}
               </div>
             ))
           )}
@@ -579,25 +653,42 @@ export const TeamPage: React.FC<{
 };
 
 // ------------------------------------------------------------------
-// 5. Settings & Evidence Integrity Page
+// 5. Settings, Demo Governance & Evidence Integrity Page
 // ------------------------------------------------------------------
 export const SettingsPage: React.FC<{
   profile: UserProfile;
   health: ServerHealthStatus | null;
+  isDemoSession?: boolean;
+  demoModeEnabled?: boolean;
+  onToggleAdminDemoMode?: (enabled: boolean) => Promise<void>;
+  onResetDemoData?: () => Promise<void>;
   onSaveProfile: (updates: { displayName: string; organization: string; role: UserRole }) => Promise<void>;
-}> = ({ profile, health, onSaveProfile }) => {
+}> = ({
+  profile,
+  health,
+  isDemoSession = false,
+  demoModeEnabled = true,
+  onToggleAdminDemoMode,
+  onResetDemoData,
+  onSaveProfile,
+}) => {
   const [displayName, setDisplayName] = useState(profile.displayName);
   const [organization, setOrganization] = useState(profile.organization || '');
   const [role, setRole] = useState<UserRole>(profile.role === 'admin' ? 'property_manager' : profile.role);
   const [saving, setSaving] = useState(false);
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
+  const [adminBusy, setAdminBusy] = useState(false);
+  const [adminMsg, setAdminMsg] = useState<string | null>(null);
+
+  const isAdmin = profile.role === 'admin' || profile.email === 'sarveshkumarroy007@gmail.com';
 
   return (
     <div className="space-y-6 max-w-3xl">
       <div>
         <h1 className="text-2xl font-semibold text-[#0F1E36]">Settings & Evidence Governance</h1>
         <p className="mt-1 text-sm text-[#526071]">
-          Update account details and review ProofSnap cryptographic integrity safeguards.
+          Update account details, administer Demo Mode availability, and review ProofSnap
+          cryptographic integrity safeguards.
         </p>
       </div>
 
@@ -605,6 +696,7 @@ export const SettingsPage: React.FC<{
       <form
         onSubmit={async (e) => {
           e.preventDefault();
+          if (isDemoSession) return;
           setSaving(true);
           setSavedMsg(null);
           try {
@@ -617,29 +709,37 @@ export const SettingsPage: React.FC<{
         className="bg-white border border-[#E6E3DC] rounded-xl p-6 space-y-4"
       >
         <h2 className="text-base font-semibold text-[#0F1E36]">Account Profile</h2>
+        {isDemoSession && (
+          <p className="text-xs text-[#92400E] bg-[#FFFBEB] border border-[#FDE68A] rounded-lg px-3 py-2">
+            Demo personas are read-only fictional accounts. Use the Demo Mode switcher at the top
+            to test Manager, Landlord, and Tenant perspectives.
+          </p>
+        )}
         <div className="grid sm:grid-cols-2 gap-4">
           <div>
             <label className="block text-xs font-medium text-[#526071] mb-1">Full Name</label>
             <input
               type="text"
               required
+              disabled={isDemoSession}
               value={displayName}
               onChange={(e) => setDisplayName(e.target.value)}
-              className="w-full px-3 py-2 text-sm border border-[#DCD8CE] rounded-lg focus:outline-none focus:border-[#157F56]"
+              className="w-full px-3 py-2 text-sm border border-[#DCD8CE] rounded-lg focus:outline-none focus:border-[#157F56] disabled:bg-[#F8F7F4]"
             />
           </div>
           <div>
             <label className="block text-xs font-medium text-[#526071] mb-1">Organization</label>
             <input
               type="text"
+              disabled={isDemoSession}
               value={organization}
               onChange={(e) => setOrganization(e.target.value)}
               placeholder="e.g., Pacific Crest Property Management"
-              className="w-full px-3 py-2 text-sm border border-[#DCD8CE] rounded-lg focus:outline-none focus:border-[#157F56]"
+              className="w-full px-3 py-2 text-sm border border-[#DCD8CE] rounded-lg focus:outline-none focus:border-[#157F56] disabled:bg-[#F8F7F4]"
             />
           </div>
           <div>
-            <label className="block text-xs font-medium text-[#526071] mb-1">Verified Email</label>
+            <label className="block text-xs font-medium text-[#526071] mb-1">Email</label>
             <input
               type="email"
               disabled
@@ -650,9 +750,10 @@ export const SettingsPage: React.FC<{
           <div>
             <label className="block text-xs font-medium text-[#526071] mb-1">Account Role</label>
             <select
+              disabled={isDemoSession}
               value={role}
               onChange={(e) => setRole(e.target.value as UserRole)}
-              className="w-full px-3 py-2 text-sm bg-white border border-[#DCD8CE] rounded-lg focus:outline-none focus:border-[#157F56]"
+              className="w-full px-3 py-2 text-sm bg-white border border-[#DCD8CE] rounded-lg focus:outline-none focus:border-[#157F56] disabled:bg-[#F8F7F4]"
             >
               <option value="landlord">Landlord</option>
               <option value="property_manager">Property Manager</option>
@@ -660,24 +761,84 @@ export const SettingsPage: React.FC<{
             </select>
           </div>
         </div>
-        <div className="flex items-center justify-between pt-2">
-          <span className="text-xs text-[#0F6B48]">{savedMsg || ''}</span>
-          <button
-            type="submit"
-            disabled={saving}
-            className="px-4 py-2 text-xs font-medium text-white bg-[#0F1E36] hover:bg-[#1B2D4B] disabled:opacity-60 rounded-lg cursor-pointer"
-          >
-            {saving ? 'Saving…' : 'Save Changes'}
-          </button>
-        </div>
+        {!isDemoSession && (
+          <div className="flex items-center justify-between pt-2">
+            <span className="text-xs text-[#0F6B48]">{savedMsg || ''}</span>
+            <button
+              type="submit"
+              disabled={saving}
+              className="px-4 py-2 text-xs font-medium text-white bg-[#0F1E36] hover:bg-[#1B2D4B] disabled:opacity-60 rounded-lg cursor-pointer"
+            >
+              {saving ? 'Saving…' : 'Save Changes'}
+            </button>
+          </div>
+        )}
       </form>
+
+      {/* Admin Demo Mode Governance */}
+      {(isAdmin || (isDemoSession && profile.role === 'property_manager')) && (
+        <section className="bg-white border border-[#E6E3DC] rounded-xl p-6 space-y-4">
+          <div>
+            <h2 className="text-base font-semibold text-[#0F1E36]">Demo Sandbox Governance</h2>
+            <p className="mt-1 text-xs text-[#526071]">
+              Control Demo Mode visibility for evaluators and re-seed the 5 fictional properties,
+              10 inspection scenarios, synthetic image artifacts, and 10 sample PDFs.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-3">
+            {isAdmin && onToggleAdminDemoMode && (
+              <button
+                type="button"
+                disabled={adminBusy}
+                onClick={async () => {
+                  setAdminBusy(true);
+                  setAdminMsg(null);
+                  try {
+                    await onToggleAdminDemoMode(!demoModeEnabled);
+                    setAdminMsg(
+                      !demoModeEnabled
+                        ? 'Interactive Demo Mode enabled on the login screen.'
+                        : 'Interactive Demo Mode disabled on the login screen.',
+                    );
+                  } finally {
+                    setAdminBusy(false);
+                  }
+                }}
+                className="px-4 py-2 text-xs font-medium text-white bg-[#0F1E36] hover:bg-[#1B2D4B] disabled:opacity-60 rounded-lg cursor-pointer"
+              >
+                {demoModeEnabled ? 'Disable Demo Mode' : 'Enable Demo Mode'}
+              </button>
+            )}
+            {onResetDemoData && (
+              <button
+                type="button"
+                disabled={adminBusy}
+                onClick={async () => {
+                  setAdminBusy(true);
+                  setAdminMsg(null);
+                  try {
+                    await onResetDemoData();
+                    setAdminMsg('Demo dataset reset cleanly to initial seeded state.');
+                  } finally {
+                    setAdminBusy(false);
+                  }
+                }}
+                className="px-4 py-2 text-xs font-medium text-[#0F1E36] bg-white border border-[#DCD8CE] hover:bg-[#F3F1EC] disabled:opacity-60 rounded-lg cursor-pointer"
+              >
+                Reset Demo Dataset
+              </button>
+            )}
+          </div>
+          {adminMsg && <p className="text-xs text-[#0F6B48]">{adminMsg}</p>}
+        </section>
+      )}
 
       {/* Evidence Integrity Guarantees */}
       <section className="bg-white border border-[#E6E3DC] rounded-xl p-6 space-y-3">
         <div className="flex items-center gap-2">
           <ShieldCheck className="w-4 h-4 text-[#157F56]" />
           <h2 className="text-base font-semibold text-[#0F1E36]">
-            Evidence Integrity & AI Governance
+            Evidence Integrity & Trust Layer Governance
           </h2>
         </div>
         <dl className="divide-y divide-[#EFECE6] text-xs">
@@ -692,15 +853,21 @@ export const SettingsPage: React.FC<{
             <dd className="font-mono text-[#0F1E36]">SHA-256 + 64-bit Perceptual dHash</dd>
           </div>
           <div className="py-2.5 flex justify-between gap-4">
-            <dt className="text-[#526071]">Timestamp Distinction</dt>
+            <dt className="text-[#526071]">Image Trust Analyzer</dt>
             <dd className="text-[#0F1E36] text-right">
-              Server upload UTC separated from client EXIF metadata
+              C2PA/EXIF/ELA/Copy-Move cues · 5 probabilistic categories (no fake %)
             </dd>
           </div>
           <div className="py-2.5 flex justify-between gap-4">
-            <dt className="text-[#526071]">Signed Evidence Delivery</dt>
+            <dt className="text-[#526071]">Timestamp Separation</dt>
             <dd className="text-[#0F1E36] text-right">
-              HMAC-SHA256 expiring URLs with path confinement
+              Claimed EXIF, Device Time, Server Upload Time & Verified Provenance separated
+            </dd>
+          </div>
+          <div className="py-2.5 flex justify-between gap-4">
+            <dt className="text-[#526071]">Audit Trail & Deletion Guard</dt>
+            <dd className="text-[#0F1E36] text-right">
+              Append-only SHA-256 hash chain; versioned replacement preserves v1 originals
             </dd>
           </div>
           <div className="py-2.5 flex justify-between gap-4">
@@ -714,3 +881,4 @@ export const SettingsPage: React.FC<{
     </div>
   );
 };
+

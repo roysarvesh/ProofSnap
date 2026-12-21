@@ -61,6 +61,103 @@ export interface UserProfile {
   updatedAt?: unknown;
 }
 
+export type TrustCategory =
+  | 'VERIFIED_PROVENANCE'
+  | 'INDICATORS_DETECTED'
+  | 'NO_KNOWN_INDICATORS'
+  | 'INSUFFICIENT_INFORMATION'
+  | 'MANUAL_REVIEW_REQUIRED';
+
+export type CaptureMethod = 'in_app_camera' | 'imported_photo';
+
+export interface ExifMetadataSummary {
+  originalFilename?: string;
+  fileFormat: string;
+  width: number;
+  height: number;
+  cameraMake?: string;
+  cameraModel?: string;
+  exifCaptureDate?: string;
+  exifModifyDate?: string;
+  software?: string;
+  orientation?: number;
+  gpsStatus: 'not_present' | 'redacted_no_consent' | 'present_with_consent';
+  gpsCoordinates?: { lat: number; lng: number };
+  exifPresent: boolean;
+}
+
+export interface TimestampProvenance {
+  claimedCaptureTime?: string;
+  deviceProvidedTime?: string;
+  serverUploadTime: string;
+  verifiedProvenanceTime?: string;
+  conflictWarning?: string;
+}
+
+export interface ImageTrustAssessment {
+  category: TrustCategory;
+  summary: string;
+  supportingEvidence: string[];
+  limitations: string[];
+  aiGenerationIndicators: {
+    c2paPresent: boolean;
+    c2paVerified: boolean;
+    c2paClaimGenerator?: string;
+    generatorMetadataSignatures: string[];
+    watermarkIndicators: string[];
+    syntheticVisualCues: string[];
+  };
+  manipulationIndicators: {
+    elaAnomalyScore: number;
+    copyMoveBlocksDetected: number;
+    noiseInconsistencyRatio: number;
+    editingSoftwareDetected?: string;
+    metadataConflictDetected: boolean;
+    notes: string[];
+  };
+  metadata: ExifMetadataSummary;
+  timestamps: TimestampProvenance;
+  integrity: {
+    sha256: string;
+    fileSizeBytes: number;
+    serverUploadedAt: string;
+    storageObjectId: string;
+  };
+  reviewStatus: 'pending' | 'reviewed' | 'manual_review_requested';
+  analyzedAt: string;
+}
+
+export const TRUST_CATEGORY_META: Record<
+  TrustCategory,
+  { label: string; tone: 'emerald' | 'amber' | 'crimson' | 'slate'; description: string }
+> = {
+  VERIFIED_PROVENANCE: {
+    label: 'Verified Provenance',
+    tone: 'emerald',
+    description: 'A supported provenance credential (e.g., C2PA Content Credentials) was detected and structurally validated.',
+  },
+  INDICATORS_DETECTED: {
+    label: 'Indicators Detected',
+    tone: 'amber',
+    description: 'Metadata, credentials, or pixel forensic indicators suggest possible synthetic generation or post-capture editing.',
+  },
+  NO_KNOWN_INDICATORS: {
+    label: 'No Known Indicators',
+    tone: 'slate',
+    description: 'No supported AI-generation or editing indicators were detected. Absence of indicators does not prove authenticity.',
+  },
+  INSUFFICIENT_INFORMATION: {
+    label: 'Insufficient Information',
+    tone: 'slate',
+    description: 'Low resolution, heavy compression, or missing signal prevents a reliable forensic assessment.',
+  },
+  MANUAL_REVIEW_REQUIRED: {
+    label: 'Manual Review Required',
+    tone: 'crimson',
+    description: 'Conflicting metadata, strong editing cues, or suspicious evidence characteristics require human inspection.',
+  },
+};
+
 export interface Property {
   id: string;
   ownerId: string;
@@ -68,12 +165,18 @@ export interface Property {
   address: string;
   unitNumber?: string;
   propertyType: PropertyType;
+  bhkLabel?: string;
+  occupancyStatus?: 'Occupied' | 'Vacant' | 'Inspection Pending';
+  landlordName?: string;
+  tenantName?: string;
+  nextInspectionDate?: string;
   coverImageUrl?: string;
   managerIds: string[];
   tenantIds: string[];
   tenantEmails: string[];
   participantIds: string[];
   isDemo: boolean;
+  demoLabel?: string;
   createdAt?: unknown;
   updatedAt?: unknown;
 }
@@ -103,12 +206,17 @@ export interface Inspection {
   baselineInspectionId?: string;
   status: InspectionStatus;
   version: number;
+  scenarioLabel?: string;
+  tenantId?: string;
+  landlordId?: string;
   landlordSignedBy?: string;
   landlordSignedAt?: string;
   tenantSignedBy?: string;
   tenantSignedAt?: string;
   verifiedEventAt?: string;
   summary?: string;
+  isDemo?: boolean;
+  demoLabel?: string;
   createdAt?: unknown;
   updatedAt?: unknown;
 }
@@ -120,6 +228,8 @@ export interface InspectionImage {
   roomId: string;
   ownerId: string;
   uploadedBy: string;
+  uploadedByName?: string;
+  uploadedByRole?: UserRole;
   participantIds: string[];
   surfaceTag: string;
   viewpointLabel: string;
@@ -131,6 +241,8 @@ export interface InspectionImage {
   fileSizeBytes: number;
   width: number;
   height: number;
+  captureMethod?: CaptureMethod;
+  deviceInfo?: string;
   clientCapturedAt?: string;
   serverUploadedAt: string;
   qualityStatus: 'pass' | 'warn' | 'retake_required';
@@ -139,6 +251,15 @@ export interface InspectionImage {
   brightnessMean?: number;
   qualityNotes?: string;
   isDuplicate: boolean;
+  trustAssessment?: ImageTrustAssessment;
+  version?: number;
+  parentImageId?: string;
+  supersededByImageId?: string;
+  replacementReason?: string;
+  isDemo?: boolean;
+  demoLabel?: string;
+  expectedCondition?: string;
+  expectedComparisonResult?: string;
   createdAt?: unknown;
 }
 
@@ -250,10 +371,13 @@ export interface Dispute {
   findingId: string;
   ownerId: string;
   raisedBy: string;
+  raisedByName?: string;
   raisedByRole: UserRole;
   participantIds: string[];
   reason: string;
   status: 'open' | 'under_review' | 'resolved';
+  manualReviewRequested?: boolean;
+  manualReviewRequestedBy?: string;
   resolutionNote?: string;
   resolvedBy?: string;
   createdAt?: unknown;
@@ -268,11 +392,14 @@ export interface InspectionReport {
   generatedBy: string;
   participantIds: string[];
   title: string;
+  reportType?: string;
   verificationStatus: 'verified' | 'flagged';
   pdfSha256: string;
   downloadUrl: string;
   shareExpiresAt?: string;
   unresolvedCount: number;
+  isDemo?: boolean;
+  demoLabel?: string;
   createdAt?: unknown;
 }
 
@@ -280,14 +407,39 @@ export interface AuditLog {
   id: string;
   propertyId: string;
   inspectionId?: string;
+  evidenceId?: string;
   ownerId: string;
   actorUid: string;
+  actorName?: string;
+  actorRole?: UserRole;
   participantIds: string[];
   action: string;
   entityType: string;
   entityId: string;
   summary: string;
+  previousEventId?: string;
+  previousEventHash?: string;
+  payloadHash?: string;
+  eventHash?: string;
   createdAt?: unknown;
+}
+
+export interface DemoAccountInfo {
+  uid: string;
+  name: string;
+  email: string;
+  role: UserRole;
+  label: string;
+  organization: string;
+  description: string;
+}
+
+export interface AuditChainVerification {
+  valid: boolean;
+  totalEvents: number;
+  headHash: string;
+  brokenAtEventId?: string;
+  disclosure: string;
 }
 
 export const ROOM_CHECKLIST_TEMPLATES: Record<RoomType, string[]> = {

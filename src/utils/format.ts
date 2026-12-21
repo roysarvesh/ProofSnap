@@ -1,29 +1,43 @@
-export function formatTimestamp(value: unknown): string {
+export function formatTimestamp(value: unknown, preferIst = false): string {
   if (!value) return '—';
+  let date: Date | null = null;
+  let isIstString = false;
+
   if (typeof value === 'string') {
+    isIstString = value.includes('+05:30');
     const d = new Date(value);
     if (!Number.isNaN(d.getTime())) {
-      return d.toLocaleDateString('en-US', {
-        month: 'short',
-        day: 'numeric',
-        year: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit',
-      });
+      date = d;
+    } else {
+      return value;
     }
-    return value;
-  }
-  if (typeof value === 'object' && value !== null && 'seconds' in value) {
+  } else if (typeof value === 'object' && value !== null && 'seconds' in value) {
     const secs = (value as { seconds: number }).seconds;
-    return new Date(secs * 1000).toLocaleDateString('en-US', {
+    date = new Date(secs * 1000);
+  }
+
+  if (!date) return '—';
+
+  if (preferIst || isIstString) {
+    const formatted = date.toLocaleString('en-IN', {
+      timeZone: 'Asia/Kolkata',
+      day: '2-digit',
       month: 'short',
-      day: 'numeric',
       year: 'numeric',
       hour: '2-digit',
       minute: '2-digit',
+      hour12: true,
     });
+    return `${formatted.replace('am', 'AM').replace('pm', 'PM')} IST`;
   }
-  return '—';
+
+  return date.toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
 }
 
 export function toMillis(value: unknown): number {

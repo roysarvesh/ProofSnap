@@ -40,9 +40,10 @@ function safeEmbedImage(
 ) {
   doc.save();
   doc.rect(x, y, w, h).fillAndStroke('#F3F1EC', BORDER);
-  if (storageKey && storedFileExists(kind, storageKey)) {
+  if (storageKey && (storedFileExists(kind, storageKey) || storedFileExists('demo_image', storageKey))) {
     try {
-      const buf = readStoredFile(kind, storageKey);
+      const actualKind = storedFileExists(kind, storageKey) ? kind : 'demo_image';
+      const buf = readStoredFile(actualKind, storageKey);
       doc.image(buf, x + 2, y + 2, { fit: [w - 4, h - 4], align: 'center', valign: 'center' });
     } catch {
       doc.fillColor(MUTED).fontSize(8).text('Preview unavailable', x + 8, y + h / 2 - 4, { width: w - 16, align: 'center' });

@@ -1,0 +1,276 @@
+{
+  "label": "DEMO DATA — Expected Evaluation Benchmarks",
+  "generatedAt": "2026-12-21T10:57:38.341Z",
+  "scenarios": [
+    {
+      "inspectionId": "INSP-001",
+      "propertyId": "PROP-001",
+      "scenario": "1. Perfect move-in condition",
+      "status": "finalized"
+    },
+    {
+      "inspectionId": "INSP-002",
+      "propertyId": "PROP-001",
+      "scenario": "7. Normal wear and tear",
+      "status": "finalized"
+    },
+    {
+      "inspectionId": "INSP-003",
+      "propertyId": "PROP-001",
+      "scenario": "3. New wall crack",
+      "status": "disputed"
+    },
+    {
+      "inspectionId": "INSP-004",
+      "propertyId": "PROP-002",
+      "scenario": "2. Existing wall damage",
+      "status": "finalized"
+    },
+    {
+      "inspectionId": "INSP-005",
+      "propertyId": "PROP-002",
+      "scenario": "4. Water leakage stain",
+      "status": "pending_review"
+    },
+    {
+      "inspectionId": "INSP-006",
+      "propertyId": "PROP-002",
+      "scenario": "8. Different lighting conditions",
+      "status": "finalized"
+    },
+    {
+      "inspectionId": "INSP-007",
+      "propertyId": "PROP-003",
+      "scenario": "5. Broken window",
+      "status": "pending_review"
+    },
+    {
+      "inspectionId": "INSP-008",
+      "propertyId": "PROP-004",
+      "scenario": "6. Missing furniture & damaged flooring/cabinets",
+      "status": "pending_review"
+    },
+    {
+      "inspectionId": "INSP-009",
+      "propertyId": "PROP-004",
+      "scenario": "9. Blurry photographs",
+      "status": "in_progress"
+    },
+    {
+      "inspectionId": "INSP-010",
+      "propertyId": "PROP-005",
+      "scenario": "10. Suspected manipulated photograph",
+      "status": "pending_review"
+    }
+  ],
+  "images": [
+    {
+      "imageId": "IMG-001",
+      "propertyId": "PROP-001",
+      "roomId": "ROOM-P1-LIV",
+      "inspectionId": "INSP-001",
+      "label": "DEMO DATA",
+      "captureMethod": "in_app_camera",
+      "expectedCondition": "A. Clean living room (no cracks or stains)",
+      "expectedComparisonResult": "BASELINE_CLEAN",
+      "trustCategory": "INDICATORS_DETECTED",
+      "qualityStatus": "pass",
+      "sha256": "bb5e50f9cc9cb7f1586111fbb532e3e8ce896df0978a77952cbfcf1fa80346af"
+    },
+    {
+      "imageId": "IMG-002",
+      "propertyId": "PROP-001",
+      "roomId": "ROOM-P1-LIV",
+      "inspectionId": "INSP-002",
+      "label": "DEMO DATA",
+      "captureMethod": "in_app_camera",
+      "expectedCondition": "Normal wear / consistent with clean move-in baseline",
+      "expectedComparisonResult": "NO_SIGNIFICANT_CHANGE",
+      "trustCategory": "NO_KNOWN_INDICATORS",
+      "qualityStatus": "pass",
+      "sha256": "8e07fc9c68a3f77c80f67baebb7c5d8f0bc8565078acc3243cda6a840ed2bb13"
+    },
+    {
+      "imageId": "IMG-003",
+      "propertyId": "PROP-001",
+      "roomId": "ROOM-P1-LIV",
+      "inspectionId": "INSP-003",
+      "label": "DEMO DATA",
+      "captureMethod": "in_app_camera",
+      "expectedCondition": "B. Living room with visible wall crack near window",
+      "expectedComparisonResult": "NEW_DAMAGE",
+      "trustCategory": "INDICATORS_DETECTED",
+      "qualityStatus": "pass",
+      "sha256": "b996363a716c2f08c3da6439e59e2f5579d779b98a86d574179ed412223bc577"
+    },
+    {
+      "imageId": "IMG-004",
+      "propertyId": "PROP-001",
+      "roomId": "ROOM-P1-KIT",
+      "inspectionId": "INSP-001",
+      "label": "DEMO DATA",
+      "captureMethod": "in_app_camera",
+      "expectedCondition": "Clean modular kitchen baseline",
+      "expectedComparisonResult": "BASELINE_CLEAN",
+      "trustCategory": "INDICATORS_DETECTED",
+      "qualityStatus": "pass",
+      "sha256": "e68237716d919c963d9dff5e68806b5a9e64fa6720825d42575db2d47f01cd42"
+    },
+    {
+      "imageId": "IMG-005",
+      "propertyId": "PROP-001",
+      "roomId": "ROOM-P1-KIT",
+      "inspectionId": "INSP-003",
+      "label": "DEMO DATA",
+      "captureMethod": "imported_photo",
+      "expectedCondition": "C. Ceiling moisture / water stain above sink",
+      "expectedComparisonResult": "NEW_DAMAGE",
+      "trustCategory": "INDICATORS_DETECTED",
+      "qualityStatus": "pass",
+      "sha256": "b47ae13cf286f975f2f6e22d58b202721215aa88dd0b8889f26c65b160447d08"
+    },
+    {
+      "imageId": "IMG-006",
+      "propertyId": "PROP-002",
+      "roomId": "ROOM-P2-LIV",
+      "inspectionId": "INSP-004",
+      "label": "DEMO DATA",
+      "captureMethod": "in_app_camera",
+      "expectedCondition": "Move-in baseline with documented minor plaster mark",
+      "expectedComparisonResult": "EXISTING_DAMAGE",
+      "trustCategory": "MANUAL_REVIEW_REQUIRED",
+      "qualityStatus": "pass",
+      "sha256": "bb5e50f9cc9cb7f1586111fbb532e3e8ce896df0978a77952cbfcf1fa80346af"
+    },
+    {
+      "imageId": "IMG-007",
+      "propertyId": "PROP-002",
+      "roomId": "ROOM-P2-LIV",
+      "inspectionId": "INSP-005",
+      "label": "DEMO DATA",
+      "captureMethod": "in_app_camera",
+      "expectedCondition": "C. Living room with ceiling water stain",
+      "expectedComparisonResult": "NEW_DAMAGE",
+      "trustCategory": "INDICATORS_DETECTED",
+      "qualityStatus": "pass",
+      "sha256": "460d70048dfc8658519733a420f1555bf2a940c974b737f1a40d50543a2816bf"
+    },
+    {
+      "imageId": "IMG-008",
+      "propertyId": "PROP-002",
+      "roomId": "ROOM-P2-BATH1",
+      "inspectionId": "INSP-005",
+      "label": "DEMO DATA",
+      "captureMethod": "in_app_camera",
+      "expectedCondition": "G. Bathroom with upper-corner leakage dampness",
+      "expectedComparisonResult": "NEW_DAMAGE",
+      "trustCategory": "INDICATORS_DETECTED",
+      "qualityStatus": "pass",
+      "sha256": "362d66269c7d60f8ce939108922adbe5e934221b99ffb17e63e7503a686161e1"
+    },
+    {
+      "imageId": "IMG-009",
+      "propertyId": "PROP-002",
+      "roomId": "ROOM-P2-LIV",
+      "inspectionId": "INSP-006",
+      "label": "DEMO DATA",
+      "captureMethod": "imported_photo",
+      "expectedCondition": "H. Clean room photographed under dimmer evening lighting",
+      "expectedComparisonResult": "NO_SIGNIFICANT_CHANGE",
+      "trustCategory": "NO_KNOWN_INDICATORS",
+      "qualityStatus": "pass",
+      "sha256": "94c90fd9b046ea6dab188d4e16dddb856dcfd524d656f31faa92d61ceda711e1"
+    },
+    {
+      "imageId": "IMG-010",
+      "propertyId": "PROP-003",
+      "roomId": "ROOM-P3-LIV",
+      "inspectionId": "INSP-007",
+      "label": "DEMO DATA",
+      "captureMethod": "in_app_camera",
+      "expectedCondition": "Broken sliding glass window pane",
+      "expectedComparisonResult": "NEW_DAMAGE",
+      "trustCategory": "INDICATORS_DETECTED",
+      "qualityStatus": "pass",
+      "sha256": "4bc5522e8e9fce1f76c2b5bc8f82deae399ac8fdcfba41d24e1ec5f2b6e8f957"
+    },
+    {
+      "imageId": "IMG-011",
+      "propertyId": "PROP-004",
+      "roomId": "ROOM-P4-BED1",
+      "inspectionId": "INSP-008",
+      "label": "DEMO DATA",
+      "captureMethod": "in_app_camera",
+      "expectedCondition": "Intact bedroom baseline",
+      "expectedComparisonResult": "BASELINE_CLEAN",
+      "trustCategory": "INDICATORS_DETECTED",
+      "qualityStatus": "pass",
+      "sha256": "43166b90b670240c117abd41f942e005f80bf404a1cdca7cfdd132f500c4dadd"
+    },
+    {
+      "imageId": "IMG-012",
+      "propertyId": "PROP-004",
+      "roomId": "ROOM-P4-BED1",
+      "inspectionId": "INSP-008",
+      "label": "DEMO DATA",
+      "captureMethod": "in_app_camera",
+      "expectedCondition": "D & E. Bedroom with buckled/damaged flooring and missing furniture",
+      "expectedComparisonResult": "NEW_DAMAGE / MISSING_ITEM",
+      "trustCategory": "INDICATORS_DETECTED",
+      "qualityStatus": "pass",
+      "sha256": "76e2e11d67716007808382c2fa83828167921a8ba01c6dd8232ce8b969de6159"
+    },
+    {
+      "imageId": "IMG-013",
+      "propertyId": "PROP-004",
+      "roomId": "ROOM-P4-KIT",
+      "inspectionId": "INSP-008",
+      "label": "DEMO DATA",
+      "captureMethod": "in_app_camera",
+      "expectedCondition": "F. Kitchen with damaged cabinet door hinge and edge chipping",
+      "expectedComparisonResult": "NEW_DAMAGE",
+      "trustCategory": "INDICATORS_DETECTED",
+      "qualityStatus": "pass",
+      "sha256": "be43b018b3f47b756c04620f6995a2e96b450da92bb0adcdf278888dc6e548f0"
+    },
+    {
+      "imageId": "IMG-014",
+      "propertyId": "PROP-004",
+      "roomId": "ROOM-P4-LIV",
+      "inspectionId": "INSP-009",
+      "label": "DEMO DATA",
+      "captureMethod": "imported_photo",
+      "expectedCondition": "I. Blurry photograph requiring retake",
+      "expectedComparisonResult": "RETAKE_REQUIRED",
+      "trustCategory": "NO_KNOWN_INDICATORS",
+      "qualityStatus": "retake_required",
+      "sha256": "1058a602e8ff8f9d2c52bd33977767709636c0d8f4a36435c3af8c83b4c8a015"
+    },
+    {
+      "imageId": "IMG-015",
+      "propertyId": "PROP-005",
+      "roomId": "ROOM-P5-LIV",
+      "inspectionId": "INSP-010",
+      "label": "DEMO DATA",
+      "captureMethod": "imported_photo",
+      "expectedCondition": "J. Photograph with Photoshop tag, future EXIF conflict, synthetic C2PA marker & copy-move blocks",
+      "expectedComparisonResult": "MANUAL_REVIEW_REQUIRED",
+      "trustCategory": "MANUAL_REVIEW_REQUIRED",
+      "qualityStatus": "pass",
+      "sha256": "7d1d5c7690afdb83e5bbd6a1e193f2ac92870b3b463035c57815a7117cbbc55b"
+    },
+    {
+      "imageId": "IMG-016",
+      "propertyId": "PROP-002",
+      "roomId": "ROOM-P2-BATH1",
+      "inspectionId": "INSP-004",
+      "label": "DEMO DATA",
+      "captureMethod": "in_app_camera",
+      "expectedCondition": "Bathroom baseline",
+      "expectedComparisonResult": "BASELINE_CLEAN",
+      "trustCategory": "NO_KNOWN_INDICATORS",
+      "qualityStatus": "pass",
+      "sha256": "2052e076b0e29b68e1ca58d74b8256d28ade83e176712537ae2a36e46d8107f9"
+    }
+  ]
+}

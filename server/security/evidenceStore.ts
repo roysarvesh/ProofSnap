@@ -6,6 +6,9 @@ const DATA_ROOT = path.resolve(process.cwd(), 'data');
 const EVIDENCE_DIR = path.join(DATA_ROOT, 'evidence');
 const HEATMAPS_DIR = path.join(DATA_ROOT, 'heatmaps');
 const REPORTS_DIR = path.join(DATA_ROOT, 'reports');
+const DEMO_DATA_ROOT = path.resolve(process.cwd(), 'demo_data');
+const DEMO_IMAGES_DIR = path.join(DEMO_DATA_ROOT, 'images');
+const DEMO_REPORTS_DIR = path.join(DEMO_DATA_ROOT, 'reports');
 const DEMO_ASSETS_DIR = path.resolve(process.cwd(), 'src', 'assets', 'images');
 
 // Ephemeral in-memory fallback signing key when EVIDENCE_SIGNING_SECRET is not set
@@ -18,6 +21,8 @@ export function ensureStorageDirectories(): void {
   fs.mkdirSync(EVIDENCE_DIR, { recursive: true });
   fs.mkdirSync(HEATMAPS_DIR, { recursive: true });
   fs.mkdirSync(REPORTS_DIR, { recursive: true });
+  fs.mkdirSync(DEMO_IMAGES_DIR, { recursive: true });
+  fs.mkdirSync(DEMO_REPORTS_DIR, { recursive: true });
 }
 
 export function computeSha256(buffer: Buffer): string {
@@ -40,11 +45,13 @@ export function resolveConfinedPath(baseDir: string, relativePath: string): stri
   return resolvedTarget;
 }
 
-export type StorageKind = 'evidence' | 'heatmap' | 'report';
+export type StorageKind = 'evidence' | 'heatmap' | 'report' | 'demo_image' | 'demo_report';
 
 function getBaseDir(kind: StorageKind): string {
   if (kind === 'evidence') return EVIDENCE_DIR;
   if (kind === 'heatmap') return HEATMAPS_DIR;
+  if (kind === 'demo_image') return DEMO_IMAGES_DIR;
+  if (kind === 'demo_report') return DEMO_REPORTS_DIR;
   return REPORTS_DIR;
 }
 

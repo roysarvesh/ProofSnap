@@ -1,0 +1,333 @@
+[
+  {
+    "id": "FIND-001",
+    "propertyId": "PROP-001",
+    "inspectionId": "INSP-002",
+    "roomId": "ROOM-P1-LIV",
+    "ownerId": "demo_lld_ananya",
+    "participantIds": [
+      "demo_lld_ananya",
+      "demo_mgr_rahul",
+      "demo_tnt_arjun"
+    ],
+    "baselineImageId": "IMG-001",
+    "currentImageId": "IMG-002",
+    "heatmapUrl": "/api/files/demo_image?key=heat_living_periodic.png&exp=1800442658&sig=2ceed792fc19c9d9a14568ebd2c96eb2cce3148bad9718fe021c378113f789c0",
+    "classification": "NORMAL_WEAR",
+    "surface": "Living Room Walls & Trim",
+    "observation": "Periodic living room view closely matches the 01 Oct 2026 move-in baseline within minor ambient light variation; no visible cracks or structural alterations detected.",
+    "confidence": 0.94,
+    "ssimScore": 0.992,
+    "alignmentStatus": "aligned",
+    "regions": [],
+    "auditStatus": "pass",
+    "auditNotes": "Verified against IMG-001 and IMG-002 SHA-256 hashes.",
+    "reviewStatus": "accepted",
+    "reviewedBy": "demo_tnt_arjun",
+    "createdAt": "2026-11-01T11:20:00+05:30",
+    "updatedAt": "2026-11-01T12:00:00+05:30"
+  },
+  {
+    "id": "FIND-002",
+    "propertyId": "PROP-001",
+    "inspectionId": "INSP-003",
+    "roomId": "ROOM-P1-LIV",
+    "ownerId": "demo_lld_ananya",
+    "participantIds": [
+      "demo_lld_ananya",
+      "demo_mgr_rahul",
+      "demo_tnt_arjun"
+    ],
+    "baselineImageId": "IMG-001",
+    "currentImageId": "IMG-003",
+    "heatmapUrl": "/api/files/demo_image?key=heat_living_moveout_crack.png&exp=1800442658&sig=ad7cb502f8eff3bab19c910c09dccb9c34bed15861f3dfd117f9fc97bf7caee1",
+    "classification": "NEW_DAMAGE",
+    "surface": "North Wall Near Window",
+    "observation": "A visible dark linear wall crack and localized plaster scuff appear near the living room window in the 01 Dec 2026 move-out photograph (IMG-003) that are not visible in the 01 Oct 2026 move-in baseline (IMG-001). Cause and responsibility cannot be determined from photographs alone.",
+    "uncertaintyNote": "Tenant disputes whether hairline plaster settling preceded occupancy; human inspection of both timestamped images is recommended.",
+    "confidence": 0.89,
+    "ssimScore": 0.393,
+    "alignmentStatus": "shifted",
+    "regions": [
+      {
+        "x": 0,
+        "y": 0,
+        "w": 0.969,
+        "h": 1,
+        "intensity": 0.802
+      }
+    ],
+    "auditStatus": "pass",
+    "auditNotes": "Linked to IMG-001 (Verified Provenance) and IMG-003 (In-App Camera). Disputed by Tenant.",
+    "reviewStatus": "disputed",
+    "createdAt": "2026-12-01T15:25:00+05:30",
+    "updatedAt": "2026-12-01T16:15:00+05:30"
+  },
+  {
+    "id": "FIND-003",
+    "propertyId": "PROP-001",
+    "inspectionId": "INSP-003",
+    "roomId": "ROOM-P1-KIT",
+    "ownerId": "demo_lld_ananya",
+    "participantIds": [
+      "demo_lld_ananya",
+      "demo_mgr_rahul",
+      "demo_tnt_arjun"
+    ],
+    "baselineImageId": "IMG-004",
+    "currentImageId": "IMG-005",
+    "heatmapUrl": "/api/files/demo_image?key=heat_kitchen_moveout_stain.png&exp=1800442658&sig=38b92bb57a47db943d8bdfb72cffb9823557115596ac6e490756149197d8ef42",
+    "classification": "NEW_DAMAGE",
+    "surface": "Kitchen Ceiling Above Sink",
+    "observation": "Discoloration consistent with moisture or overhead water staining is observable on the kitchen ceiling in IMG-005 compared to the clean baseline in IMG-004.",
+    "uncertaintyNote": "Moisture source (building plumbing vs. condensation) cannot be inferred from surface imagery alone.",
+    "confidence": 0.86,
+    "ssimScore": 0.366,
+    "alignmentStatus": "unalignable",
+    "regions": [
+      {
+        "x": 0,
+        "y": 0,
+        "w": 1,
+        "h": 1,
+        "intensity": 0.775
+      }
+    ],
+    "auditStatus": "pass",
+    "auditNotes": "Baseline IMG-004 and current IMG-005 verified.",
+    "reviewStatus": "pending",
+    "createdAt": "2026-12-01T15:28:00+05:30",
+    "updatedAt": "2026-12-01T15:28:00+05:30"
+  },
+  {
+    "id": "FIND-004",
+    "propertyId": "PROP-002",
+    "inspectionId": "INSP-005",
+    "roomId": "ROOM-P2-LIV",
+    "ownerId": "demo_lld_ananya",
+    "participantIds": [
+      "demo_lld_ananya",
+      "demo_mgr_rahul",
+      "demo_tnt_priya"
+    ],
+    "baselineImageId": "IMG-006",
+    "currentImageId": "IMG-007",
+    "heatmapUrl": "/api/files/demo_image?key=heat_living_water_stain.png&exp=1800442658&sig=c1c1eac2be6ae56974d8e7310be85b6c157845e929568115bfca24c2c0558141",
+    "classification": "NEW_DAMAGE",
+    "surface": "Living Room Ceiling Edge",
+    "observation": "Localized brown-yellow ceiling discoloration observed in the upper-right section of IMG-007 relative to move-in photograph IMG-006.",
+    "confidence": 0.84,
+    "ssimScore": 0.973,
+    "alignmentStatus": "aligned",
+    "regions": [
+      {
+        "x": 0.469,
+        "y": 0.083,
+        "w": 0.281,
+        "h": 0.125,
+        "intensity": 0.643
+      }
+    ],
+    "auditStatus": "pass",
+    "auditNotes": "High-confidence localized upper-frame structural delta.",
+    "reviewStatus": "pending",
+    "createdAt": "2026-11-10T10:50:00+05:30",
+    "updatedAt": "2026-11-10T10:50:00+05:30"
+  },
+  {
+    "id": "FIND-005",
+    "propertyId": "PROP-002",
+    "inspectionId": "INSP-005",
+    "roomId": "ROOM-P2-BATH1",
+    "ownerId": "demo_lld_ananya",
+    "participantIds": [
+      "demo_lld_ananya",
+      "demo_mgr_rahul",
+      "demo_tnt_priya"
+    ],
+    "baselineImageId": "IMG-016",
+    "currentImageId": "IMG-008",
+    "classification": "NEW_DAMAGE",
+    "surface": "Master Bathroom Ceiling & Tile Seam",
+    "observation": "Visible damp water leakage stain extends along the upper bathroom wall-to-ceiling seam above the shower partition in IMG-008. Plumbing inspection recommended.",
+    "confidence": 0.91,
+    "ssimScore": 0.912,
+    "alignmentStatus": "aligned",
+    "regions": [
+      {
+        "x": 0.16,
+        "y": 0.06,
+        "w": 0.52,
+        "h": 0.28,
+        "intensity": 0.78,
+        "label": "Upper corner dampness"
+      }
+    ],
+    "auditStatus": "pass",
+    "auditNotes": "Documented for maintenance coordination.",
+    "reviewStatus": "accepted",
+    "reviewedBy": "demo_lld_ananya",
+    "createdAt": "2026-11-10T10:52:00+05:30",
+    "updatedAt": "2026-11-10T11:15:00+05:30"
+  },
+  {
+    "id": "FIND-006",
+    "propertyId": "PROP-002",
+    "inspectionId": "INSP-006",
+    "roomId": "ROOM-P2-LIV",
+    "ownerId": "demo_lld_ananya",
+    "participantIds": [
+      "demo_lld_ananya",
+      "demo_mgr_rahul",
+      "demo_tnt_priya"
+    ],
+    "baselineImageId": "IMG-006",
+    "currentImageId": "IMG-009",
+    "heatmapUrl": "/api/files/demo_image?key=heat_living_dim_lighting.png&exp=1800442658&sig=b39f2f53604e71ad71716ff7b7653509cc7388fe9882ee0a3c51bced36562cf1",
+    "classification": "NO_SIGNIFICANT_CHANGE",
+    "surface": "Living Room Walls (Evening Exposure)",
+    "observation": "Current photograph IMG-009 was captured in significantly darker evening lighting. After luminance normalization, structural wall and floor surfaces match baseline IMG-006 with no damage indicated.",
+    "confidence": 0.93,
+    "ssimScore": 0.987,
+    "alignmentStatus": "aligned",
+    "regions": [
+      {
+        "x": 0.75,
+        "y": 0.792,
+        "w": 0.125,
+        "h": 0.083,
+        "intensity": 0.442
+      }
+    ],
+    "auditStatus": "pass",
+    "auditNotes": "Lighting variance normalized; no false positive damage emitted.",
+    "reviewStatus": "accepted",
+    "reviewedBy": "demo_tnt_priya",
+    "createdAt": "2026-11-18T18:55:00+05:30",
+    "updatedAt": "2026-11-18T19:05:00+05:30"
+  },
+  {
+    "id": "FIND-007",
+    "propertyId": "PROP-003",
+    "inspectionId": "INSP-007",
+    "roomId": "ROOM-P3-LIV",
+    "ownerId": "demo_lld_ananya",
+    "participantIds": [
+      "demo_lld_ananya",
+      "demo_mgr_rahul"
+    ],
+    "currentImageId": "IMG-010",
+    "classification": "NEW_DAMAGE",
+    "surface": "Sliding Balcony Glass Pane",
+    "observation": "Radiating spiderweb fracture pattern is visibly present in the upper-left glass panel of the living room sliding balcony door in IMG-010.",
+    "confidence": 0.92,
+    "ssimScore": 1,
+    "alignmentStatus": "aligned",
+    "regions": [
+      {
+        "x": 0.31,
+        "y": 0.14,
+        "w": 0.24,
+        "h": 0.3,
+        "intensity": 0.85,
+        "label": "Glass fracture pattern"
+      }
+    ],
+    "auditStatus": "pass",
+    "auditNotes": "Single-image condition capture verified.",
+    "reviewStatus": "pending",
+    "createdAt": "2026-11-05T14:20:00+05:30",
+    "updatedAt": "2026-11-05T14:20:00+05:30"
+  },
+  {
+    "id": "FIND-008",
+    "propertyId": "PROP-004",
+    "inspectionId": "INSP-008",
+    "roomId": "ROOM-P4-BED1",
+    "ownerId": "demo_lld_ananya",
+    "participantIds": [
+      "demo_lld_ananya",
+      "demo_mgr_rahul"
+    ],
+    "baselineImageId": "IMG-011",
+    "currentImageId": "IMG-012",
+    "heatmapUrl": "/api/files/demo_image?key=heat_bedroom_damaged_floor.png&exp=1800442658&sig=2638fd668be9981b0a26c8a2c44ef0d7de48e672c31298c8c6369fb1705b912b",
+    "classification": "MISSING_ITEM",
+    "surface": "Master Bedroom Flooring & Bed Inventory",
+    "observation": "Laminate wooden floor planks in the center of IMG-012 exhibit visible buckling, lifting seams, and surface scratching; registered bed furniture present in baseline IMG-011 is absent.",
+    "confidence": 0.88,
+    "ssimScore": 0.311,
+    "alignmentStatus": "unalignable",
+    "regions": [
+      {
+        "x": 0,
+        "y": 0,
+        "w": 1,
+        "h": 1,
+        "intensity": 0.769
+      }
+    ],
+    "auditStatus": "pass",
+    "auditNotes": "Verified against room fixture inventory.",
+    "reviewStatus": "pending",
+    "createdAt": "2026-11-15T12:30:00+05:30",
+    "updatedAt": "2026-11-15T12:30:00+05:30"
+  },
+  {
+    "id": "FIND-009",
+    "propertyId": "PROP-004",
+    "inspectionId": "INSP-008",
+    "roomId": "ROOM-P4-KIT",
+    "ownerId": "demo_lld_ananya",
+    "participantIds": [
+      "demo_lld_ananya",
+      "demo_mgr_rahul"
+    ],
+    "currentImageId": "IMG-013",
+    "classification": "NEW_DAMAGE",
+    "surface": "Lower Kitchen Cabinet Door",
+    "observation": "Under-sink modular laminate cabinet door hangs visibly misaligned from its upper hinge with exposed particleboard chipping along the right vertical edge in IMG-013.",
+    "confidence": 0.91,
+    "ssimScore": 1,
+    "alignmentStatus": "aligned",
+    "regions": [
+      {
+        "x": 0.42,
+        "y": 0.38,
+        "w": 0.38,
+        "h": 0.54,
+        "intensity": 0.82,
+        "label": "Cabinet hinge & edge chip"
+      }
+    ],
+    "auditStatus": "pass",
+    "auditNotes": "Confirmed in high-clarity capture.",
+    "reviewStatus": "pending",
+    "createdAt": "2026-11-15T12:32:00+05:30",
+    "updatedAt": "2026-11-15T12:32:00+05:30"
+  },
+  {
+    "id": "FIND-010",
+    "propertyId": "PROP-005",
+    "inspectionId": "INSP-010",
+    "roomId": "ROOM-P5-LIV",
+    "ownerId": "demo_lld_ananya",
+    "participantIds": [
+      "demo_lld_ananya",
+      "demo_mgr_rahul"
+    ],
+    "currentImageId": "IMG-015",
+    "classification": "UNCERTAIN",
+    "surface": "Living Room Walls (Trust Review Hold)",
+    "observation": "Visual condition assessment paused pending manual authenticity verification: IMG-015 triggered Image Trust Analyzer indicators (editing software tag, future-dated EXIF conflict, synthetic metadata marker, and copy-move patch duplication).",
+    "uncertaintyNote": "Manual Review Required before relying on this imported photograph as evidence.",
+    "confidence": 0.35,
+    "ssimScore": 1,
+    "alignmentStatus": "unalignable",
+    "auditStatus": "flagged",
+    "auditNotes": "Flagged by Evidence Auditor due to Image Trust Analyzer MANUAL_REVIEW_REQUIRED status.",
+    "reviewStatus": "pending",
+    "createdAt": "2026-11-25T10:35:00+05:30",
+    "updatedAt": "2026-11-25T10:35:00+05:30"
+  }
+]

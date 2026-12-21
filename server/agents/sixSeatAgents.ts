@@ -247,11 +247,16 @@ async function runVisualAnalysisSeat(
     const batch = pairs.slice(i, i + batchSize);
     await Promise.all(
       batch.map(async (pair) => {
-        if (!storedFileExists('evidence', pair.current.storageKey)) {
+        const currKind = storedFileExists('evidence', pair.current.storageKey)
+          ? 'evidence'
+          : storedFileExists('demo_image', pair.current.storageKey)
+            ? 'demo_image'
+            : null;
+        if (!currKind) {
           errors.push(`Missing stored file for image ${pair.current.id}`);
           return;
         }
-        const currBuffer = readStoredFile('evidence', pair.current.storageKey);
+        const currBuffer = readStoredFile(currKind, pair.current.storageKey);
         const currRgba = decodeImageBuffer(currBuffer, pair.current.mimeType);
 
         let baseBuffer: Buffer | undefined;
@@ -259,8 +264,16 @@ async function runVisualAnalysisSeat(
         let heatmapUrl: string | undefined;
         let heatmapStorageKey: string | undefined;
 
-        if (pair.baseline && storedFileExists('evidence', pair.baseline.storageKey)) {
-          baseBuffer = readStoredFile('evidence', pair.baseline.storageKey);
+        const baseKind = pair.baseline
+          ? storedFileExists('evidence', pair.baseline.storageKey)
+            ? 'evidence'
+            : storedFileExists('demo_image', pair.baseline.storageKey)
+              ? 'demo_image'
+              : null
+          : null;
+
+        if (pair.baseline && baseKind) {
+          baseBuffer = readStoredFile(baseKind, pair.baseline.storageKey);
 
           // Deterministic shortcut 1: Exact SHA-256 identical photo -> zero Gemini cost
           if (pair.baseline.sha256 === pair.current.sha256) {

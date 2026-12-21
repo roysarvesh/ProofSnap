@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Camera,
@@ -9,12 +9,15 @@ import {
   FileText,
   Lock,
   MessageSquare,
+  RefreshCw,
   ShieldAlert,
+  Trash2,
   Upload,
 } from 'lucide-react';
 import type {
   AgentEvent,
   AgentRun,
+  CaptureMethod,
   Comment,
   Dispute,
   EvidenceRecord,
@@ -25,9 +28,10 @@ import type {
   UserProfile,
   VisualFinding,
 } from '../types/domain';
-import { CLASSIFICATION_META } from '../types/domain';
+import { CLASSIFICATION_META, TRUST_CATEGORY_META } from '../types/domain';
 import { VisualComparisonViewer } from '../components/VisualComparisonViewer';
 import { AgentActivityPanel } from '../components/AgentActivityPanel';
+import { TrustAssessmentDetails } from '../components/ImageTrustAnalyzerPanel';
 import { formatBytes, formatTimestamp, humanizeLabel, shortHash, toMillis } from '../utils/format';
 
 interface InspectionWorkspacePageProps {
@@ -51,8 +55,23 @@ interface InspectionWorkspacePageProps {
     roomId: string;
     surfaceTag: string;
     viewpointLabel: string;
+    captureMethod: CaptureMethod;
+    includeGpsConsent: boolean;
     existingHashes: string[];
   }) => Promise<void>;
+  onReplacePhoto?: (params: {
+    originalImage: InspectionImage;
+    property: Property;
+    inspection: Inspection;
+    file: File;
+    reason: string;
+    captureMethod: CaptureMethod;
+  }) => Promise<void>;
+  onAttemptDeletePhoto?: (params: {
+    image: InspectionImage;
+    property: Property;
+    inspection: Inspection;
+  }) => Promise<{ rejected: boolean; message: string }>;
   onRunAnalysis: (params: {
     property: Property;
     inspection: Inspection;
@@ -66,6 +85,8 @@ interface InspectionWorkspacePageProps {
     status: 'accepted' | 'disputed' | 'resolved',
   ) => Promise<void>;
   onRaiseDispute: (property: Property, finding: VisualFinding, reason: string) => Promise<void>;
+  onRequestManualReview?: (dispute: Dispute) => Promise<void>;
+  onGenerateDisputePdf?: (dispute: Dispute) => Promise<string>;
   onResolveDispute: (property: Property, dispute: Dispute, note: string) => Promise<void>;
   onPostComment: (property: Property, inspectionId: string, body: string, findingId?: string) => Promise<void>;
   onSignInspection: (property: Property, inspection: Inspection, side: 'landlord' | 'tenant') => Promise<void>;
@@ -102,9 +123,13 @@ export const InspectionWorkspacePage: React.FC<InspectionWorkspacePageProps> = (
   selectedInspectionId,
   onSelectInspection,
   onUploadPhoto,
+  onReplacePhoto,
+  onAttemptDeletePhoto,
   onRunAnalysis,
   onReviewFinding,
   onRaiseDispute,
+  onRequestManualReview,
+  onGenerateDisputePdf,
   onResolveDispute,
   onPostComment,
   onSignInspection,
@@ -114,6 +139,10 @@ export const InspectionWorkspacePage: React.FC<InspectionWorkspacePageProps> = (
   const [activeRoomId, setActiveRoomId] = useState<string>('');
   const [surfaceTag, setSurfaceTag] = useState('Walls');
   const [viewpointLabel, setViewpointLabel] = useState('Wide Eye-Level View');
+  const [captureMethod, setCaptureMethod] = useState<CaptureMethod>('imported_photo');
+  const [includeGpsConsent, setIncludeGpsConsent] = useState(false);
+  const [cameraActive, setCameraActive] = useState(false);
+  const [cameraError, setCameraError] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [analyzing, setAnalyzing] = useState(false);
   const [generatingPdf, setGeneratingPdf] = useState(false);
@@ -122,12 +151,60 @@ export const InspectionWorkspacePage: React.FC<InspectionWorkspacePageProps> = (
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [latestPdfUrl, setLatestPdfUrl] = useState<string | null>(null);
 
+  const [expandedTrustId, setExpandedTrustId] = useState<string | null>(null);
+  const [replacingImageId, setReplacingImageId] = useState<string | null>(null);
+  const [replaceReason, setReplaceReason] = useState('');
+  const [replaceFile, setReplaceFile] = useState<File | null>(null);
+  const [replacingBusy, setReplacingBusy] = useState(false);
+
   const [commentBody, setCommentBody] = useState('');
   const [disputeFindingId, setDisputeFindingId] = useState<string | null>(null);
   const [disputeReason, setDisputeReason] = useState('');
   const [resolutionNotes, setResolutionNotes] = useState<Record<string, string>>({});
+  const [disputePdfUrls, setDisputePdfUrls] = useState<Record<string, string>>({});
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (streamRef.current) {
+        streamRef.current.getTracks().forEach((t) => t.stop());
+      }
+    };
+  }, []);
+
+  const stopCamera = () => {
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((t) => t.stop());
+      streamRef.current = null;
+    }
+    setCameraActive(false);
+  };
+
+  const startCamera = async () => {
+    setCameraError(null);
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setCameraError('Live browser camera API is unavailable here. Use the camera file picker or Imported Photograph flow.');
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: 'environment' },
+        audio: false,
+      });
+      streamRef.current = stream;
+      setCameraActive(true);
+      setTimeout(() => {
+        if (videoRef.current) {
+          videoRef.current.srcObject = stream;
+        }
+      }, 60);
+    } catch {
+      setCameraError('Camera permission was declined or no camera is connected. You can still upload via Imported Photograph.');
+    }
+  };
 
   const inspection = inspections.find((i) => i.id === selectedInspectionId) || null;
   const propById = new Map(properties.map((p) => [p.id, p]));
@@ -248,9 +325,8 @@ export const InspectionWorkspacePage: React.FC<InspectionWorkspacePageProps> = (
     property.ownerId === profile.uid || property.managerIds.includes(profile.uid);
   const isAdmin = profile.role === 'admin' || profile.email === 'sarveshkumarroy007@gmail.com';
 
-  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file || !currentRoom) return;
+  const submitCapturedFile = async (file: File, method: CaptureMethod) => {
+    if (!currentRoom) return;
     setErrorBanner(null);
     setStatusMessage(null);
     setUploading(true);
@@ -262,15 +338,45 @@ export const InspectionWorkspacePage: React.FC<InspectionWorkspacePageProps> = (
         roomId: currentRoom.id,
         surfaceTag,
         viewpointLabel,
+        captureMethod: method,
+        includeGpsConsent,
         existingHashes: inspImages.map((i) => i.sha256),
       });
-      setStatusMessage(`Uploaded and hashed photo for ${currentRoom.name} (${surfaceTag}).`);
+      setStatusMessage(
+        `Uploaded (${method === 'in_app_camera' ? 'In-App Camera' : 'Imported Photo'}), SHA-256 hashed, and Trust Analyzed for ${currentRoom.name}.`,
+      );
     } catch (err) {
       setErrorBanner(err instanceof Error ? err.message : 'Photo upload failed.');
     } finally {
       setUploading(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
     }
+  };
+
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    await submitCapturedFile(file, captureMethod);
+  };
+
+  const handleCameraSnapshot = async () => {
+    if (!videoRef.current) return;
+    const video = videoRef.current;
+    const width = video.videoWidth || 1280;
+    const height = video.videoHeight || 720;
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.drawImage(video, 0, 0, width, height);
+    const blob: Blob | null = await new Promise((resolve) =>
+      canvas.toBlob((b) => resolve(b), 'image/jpeg', 0.9),
+    );
+    if (!blob) return;
+    const snapshotFile = new File([blob], `camera_${Date.now()}.jpg`, { type: 'image/jpeg' });
+    stopCamera();
+    await submitCapturedFile(snapshotFile, 'in_app_camera');
   };
 
   const handleRunSixSeat = async () => {
@@ -484,18 +590,45 @@ export const InspectionWorkspacePage: React.FC<InspectionWorkspacePageProps> = (
 
         {/* Right Workspace Column */}
         <div className="lg:col-span-9 space-y-6">
-          {/* Smart Inspection Capture Card */}
+          {/* Smart Inspection Capture Card (Method A In-App Camera vs Method B Imported Photo) */}
           {currentRoom && !isFinalized && (
-            <section className="bg-white border border-[#E6E3DC] rounded-xl p-6">
-              <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+            <section className="bg-white border border-[#E6E3DC] rounded-xl p-6 space-y-4">
+              <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
                   <h2 className="text-base font-semibold text-[#0F1E36]">
                     Smart Inspection Capture — {currentRoom.name}
                   </h2>
-                  <p className="text-xs text-[#526071]">
-                    Stand straight-on at eye level with room lights on. Original files are hashed
-                    (SHA-256) and stamped with server upload time immediately upon receipt.
+                  <p className="text-xs text-[#526071] mt-0.5">
+                    Select capture provenance method. Original bytes are hashed (SHA-256), analyzed
+                    by the Image Trust Analyzer, and stamped with server upload time immediately.
                   </p>
+                </div>
+                <div className="flex gap-1 p-1 bg-[#F3F1EC] rounded-lg shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setCaptureMethod('in_app_camera')}
+                    className={`px-3 py-1.5 text-xs font-medium rounded-md cursor-pointer ${
+                      captureMethod === 'in_app_camera'
+                        ? 'bg-white text-[#0F1E36] shadow-xs'
+                        : 'text-[#526071]'
+                    }`}
+                  >
+                    Method A: In-App Camera
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      stopCamera();
+                      setCaptureMethod('imported_photo');
+                    }}
+                    className={`px-3 py-1.5 text-xs font-medium rounded-md cursor-pointer ${
+                      captureMethod === 'imported_photo'
+                        ? 'bg-white text-[#0F1E36] shadow-xs'
+                        : 'text-[#526071]'
+                    }`}
+                  >
+                    Method B: Imported Photo
+                  </button>
                 </div>
               </div>
 
@@ -537,25 +670,96 @@ export const InspectionWorkspacePage: React.FC<InspectionWorkspacePageProps> = (
                     ref={fileInputRef}
                     type="file"
                     accept="image/jpeg,image/png"
+                    capture={captureMethod === 'in_app_camera' ? 'environment' : undefined}
                     onChange={handleFileChange}
                     className="hidden"
                     id="proofsnap-photo-upload"
                   />
-                  <label
-                    htmlFor="proofsnap-photo-upload"
-                    className={`w-full inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-medium text-white bg-[#0F1E36] hover:bg-[#1B2D4B] rounded-lg transition-colors cursor-pointer ${
-                      uploading ? 'opacity-60 pointer-events-none' : ''
-                    }`}
-                  >
-                    {uploading ? <Upload className="w-3.5 h-3.5" /> : <Camera className="w-3.5 h-3.5" />}
-                    <span>{uploading ? 'Verifying Quality & Hashing…' : 'Upload / Capture Photo'}</span>
-                  </label>
+                  {captureMethod === 'in_app_camera' ? (
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        disabled={uploading}
+                        onClick={cameraActive ? handleCameraSnapshot : startCamera}
+                        className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium text-white bg-[#157F56] hover:bg-[#0F6B48] disabled:opacity-60 rounded-lg cursor-pointer whitespace-nowrap"
+                      >
+                        <Camera className="w-3.5 h-3.5" />
+                        <span>{cameraActive ? 'Snap Photo' : 'Open Camera'}</span>
+                      </button>
+                      <label
+                        htmlFor="proofsnap-photo-upload"
+                        className="px-3 py-2 text-xs font-medium text-[#0F1E36] bg-white border border-[#DCD8CE] hover:bg-[#F3F1EC] rounded-lg cursor-pointer whitespace-nowrap"
+                      >
+                        File
+                      </label>
+                    </div>
+                  ) : (
+                    <label
+                      htmlFor="proofsnap-photo-upload"
+                      className={`w-full inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-medium text-white bg-[#0F1E36] hover:bg-[#1B2D4B] rounded-lg transition-colors cursor-pointer ${
+                        uploading ? 'opacity-60 pointer-events-none' : ''
+                      }`}
+                    >
+                      <Upload className="w-3.5 h-3.5" />
+                      <span>{uploading ? 'Analyzing & Hashing…' : 'Upload Imported Photo'}</span>
+                    </label>
+                  )}
                 </div>
               </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#6B778C]">
+                <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={includeGpsConsent}
+                    onChange={(e) => setIncludeGpsConsent(e.target.checked)}
+                  />
+                  <span>Retain EXIF GPS coordinates (opt-in consent; redacted by default)</span>
+                </label>
+                <span className="font-mono text-[11px]">
+                  {captureMethod === 'in_app_camera'
+                    ? 'In-App Capture · Stronger provenance than imported files'
+                    : 'Imported Photo · Marked Imported · EXIF timestamps unverified'}
+                </span>
+              </div>
+
+              {cameraError && (
+                <p className="text-xs text-[#92400E] bg-[#FFFBEB] border border-[#FDE68A] rounded-lg px-3 py-2">
+                  {cameraError}
+                </p>
+              )}
+
+              {cameraActive && (
+                <div className="space-y-2 border border-[#E6E3DC] rounded-lg p-3 bg-[#0F1E36]/5">
+                  <video
+                    ref={videoRef}
+                    autoPlay
+                    playsInline
+                    muted
+                    className="w-full max-h-64 rounded-lg bg-black object-cover"
+                  />
+                  <div className="flex justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={stopCamera}
+                      className="px-3 py-1.5 text-xs text-[#526071] cursor-pointer"
+                    >
+                      Cancel Camera
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleCameraSnapshot}
+                      className="px-3.5 py-1.5 text-xs font-medium text-white bg-[#157F56] rounded-lg cursor-pointer"
+                    >
+                      Capture & Hash Frame
+                    </button>
+                  </div>
+                </div>
+              )}
             </section>
           )}
 
-          {/* Room Evidence Gallery with Quality & Integrity Strip */}
+          {/* Room Evidence Gallery with Quality, Trust Analyzer, Versioned Replacement & Protected Delete */}
           {currentRoom && (
             <section className="bg-white border border-[#E6E3DC] rounded-xl overflow-hidden">
               <div className="px-6 py-4 border-b border-[#E6E3DC] flex items-center justify-between">
@@ -579,10 +783,15 @@ export const InspectionWorkspacePage: React.FC<InspectionWorkspacePageProps> = (
                         : img.qualityStatus === 'warn'
                           ? 'text-[#B45309]'
                           : 'text-[#B91C1C]';
+                    const trustCat = img.trustAssessment?.category;
+                    const trustMeta = trustCat ? TRUST_CATEGORY_META[trustCat] : null;
+                    const isTrustOpen = expandedTrustId === img.id;
+                    const isReplacing = replacingImageId === img.id;
+
                     return (
                       <div
                         key={img.id}
-                        className="border border-[#E6E3DC] rounded-lg overflow-hidden bg-[#F8F7F4]"
+                        className="border border-[#E6E3DC] rounded-lg overflow-hidden bg-[#F8F7F4] flex flex-col"
                       >
                         <img
                           src={img.fileUrl}
@@ -590,23 +799,175 @@ export const InspectionWorkspacePage: React.FC<InspectionWorkspacePageProps> = (
                           referrerPolicy="no-referrer"
                           className="w-full aspect-[4/3] object-cover"
                         />
-                        <div className="p-3.5 bg-white space-y-1.5 text-xs">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="font-semibold text-[#0F1E36]">{img.surfaceTag}</span>
-                            <span className={`font-medium font-mono tabular-nums ${qTone}`}>
-                              Quality {img.qualityScore}/100 ({humanizeLabel(img.qualityStatus)})
-                            </span>
+                        <div className="p-3.5 bg-white space-y-2 text-xs flex-1 flex flex-col justify-between">
+                          <div className="space-y-1.5">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-semibold text-[#0F1E36]">
+                                {img.surfaceTag} · v{img.version ?? 1}
+                              </span>
+                              <span className={`font-medium font-mono tabular-nums ${qTone}`}>
+                                Quality {img.qualityScore}/100 ({humanizeLabel(img.qualityStatus)})
+                              </span>
+                            </div>
+                            <p className="text-[#526071]">{img.viewpointLabel}</p>
+                            {trustMeta && (
+                              <p className="text-[11px] text-[#0F1E36]">
+                                Trust Analyzer:{' '}
+                                <span className="font-semibold">{trustMeta.label}</span> ·{' '}
+                                {img.captureMethod === 'in_app_camera'
+                                  ? 'In-App Camera'
+                                  : 'Imported Photo'}
+                              </p>
+                            )}
+                            {img.parentImageId && (
+                              <p className="text-[11px] text-[#157F56]">
+                                Versioned replacement of {img.parentImageId} (Original preserved)
+                              </p>
+                            )}
+                            {img.supersededByImageId && (
+                              <p className="text-[11px] text-[#92400E]">
+                                Superseded by {img.supersededByImageId} — Original file preserved
+                              </p>
+                            )}
+                            {img.qualityNotes && (
+                              <p className="text-[11px] text-[#6B778C]">{img.qualityNotes}</p>
+                            )}
+                            <div className="pt-2 border-t border-[#EFECE6] font-mono text-[11px] text-[#6B778C] space-y-0.5 tabular-nums">
+                              <p>SHA-256: {shortHash(img.sha256)}</p>
+                              <p>
+                                Server Upload: {formatTimestamp(img.serverUploadedAt, Boolean(img.isDemo))} ·{' '}
+                                {img.width}×{img.height} · {formatBytes(img.fileSizeBytes)}
+                              </p>
+                            </div>
                           </div>
-                          <p className="text-[#526071]">{img.viewpointLabel}</p>
-                          {img.qualityNotes && (
-                            <p className="text-[11px] text-[#6B778C]">{img.qualityNotes}</p>
+
+                          {isTrustOpen && img.trustAssessment && (
+                            <div className="pt-2 border-t border-[#EFECE6]">
+                              <TrustAssessmentDetails
+                                assessment={img.trustAssessment}
+                                captureMethod={img.captureMethod}
+                                compact
+                              />
+                            </div>
                           )}
-                          <div className="pt-2 border-t border-[#EFECE6] font-mono text-[11px] text-[#6B778C] space-y-0.5 tabular-nums">
-                            <p>SHA-256: {shortHash(img.sha256)}</p>
-                            <p>
-                              Server Upload: {formatTimestamp(img.serverUploadedAt)} ·{' '}
-                              {img.width}×{img.height} · {formatBytes(img.fileSizeBytes)}
-                            </p>
+
+                          {/* Inline Versioned Replacement Form (Preserves Original v1) */}
+                          {isReplacing && onReplacePhoto && (
+                            <form
+                              onSubmit={async (e) => {
+                                e.preventDefault();
+                                if (!replaceFile || replaceReason.trim().length < 5) return;
+                                setReplacingBusy(true);
+                                setErrorBanner(null);
+                                try {
+                                  await onReplacePhoto({
+                                    originalImage: img,
+                                    property,
+                                    inspection,
+                                    file: replaceFile,
+                                    reason: replaceReason.trim(),
+                                    captureMethod,
+                                  });
+                                  setStatusMessage(
+                                    `Created version v${(img.version ?? 1) + 1} replacement while preserving original ${img.id}.`,
+                                  );
+                                  setReplacingImageId(null);
+                                  setReplaceReason('');
+                                  setReplaceFile(null);
+                                } catch (err) {
+                                  setErrorBanner(
+                                    err instanceof Error ? err.message : 'Replacement failed.',
+                                  );
+                                } finally {
+                                  setReplacingBusy(false);
+                                }
+                              }}
+                              className="p-3 bg-[#F8F7F4] border border-[#E6E3DC] rounded-lg space-y-2"
+                            >
+                              <p className="font-semibold text-[#0F1E36]">
+                                Append Versioned Replacement (Original {img.id} stays preserved)
+                              </p>
+                              <input
+                                type="file"
+                                required
+                                accept="image/jpeg,image/png"
+                                onChange={(e) => setReplaceFile(e.target.files?.[0] || null)}
+                                className="w-full text-[11px]"
+                              />
+                              <input
+                                type="text"
+                                required
+                                minLength={5}
+                                value={replaceReason}
+                                onChange={(e) => setReplaceReason(e.target.value)}
+                                placeholder="Reason for retake (e.g., clearer focus on wall corner)…"
+                                className="w-full px-2.5 py-1.5 text-xs bg-white border border-[#DCD8CE] rounded-md"
+                              />
+                              <div className="flex justify-end gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => setReplacingImageId(null)}
+                                  className="px-2.5 py-1 text-[11px] text-[#526071] cursor-pointer"
+                                >
+                                  Cancel
+                                </button>
+                                <button
+                                  type="submit"
+                                  disabled={replacingBusy}
+                                  className="px-3 py-1 text-[11px] font-medium text-white bg-[#0F1E36] rounded-md cursor-pointer"
+                                >
+                                  {replacingBusy ? 'Saving v2…' : 'Save New Version'}
+                                </button>
+                              </div>
+                            </form>
+                          )}
+
+                          <div className="pt-2 border-t border-[#EFECE6] flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                            <div className="flex items-center gap-2.5">
+                              {img.trustAssessment && (
+                                <button
+                                  type="button"
+                                  onClick={() => setExpandedTrustId(isTrustOpen ? null : img.id)}
+                                  className="font-medium text-[#157F56] hover:underline cursor-pointer"
+                                >
+                                  {isTrustOpen ? 'Hide Trust' : 'Trust & EXIF'}
+                                </button>
+                              )}
+                              {!isFinalized && onReplacePhoto && (
+                                <button
+                                  type="button"
+                                  onClick={() => setReplacingImageId(isReplacing ? null : img.id)}
+                                  className="inline-flex items-center gap-1 font-medium text-[#0F1E36] hover:underline cursor-pointer"
+                                >
+                                  <RefreshCw className="w-3 h-3" />
+                                  <span>Replace (Versioned)</span>
+                                </button>
+                              )}
+                            </div>
+                            {onAttemptDeletePhoto && (
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  setStatusMessage(null);
+                                  setErrorBanner(null);
+                                  const res = await onAttemptDeletePhoto({
+                                    image: img,
+                                    property,
+                                    inspection,
+                                  });
+                                  setErrorBanner(
+                                    res.rejected
+                                      ? `Protected Evidence Guard (403): ${res.message}`
+                                      : res.message,
+                                  );
+                                }}
+                                className="inline-flex items-center gap-1 text-[#991B1B] hover:underline cursor-pointer"
+                                title="Evidence photographs cannot be deleted; attempts are rejected and audit-logged"
+                              >
+                                <Trash2 className="w-3 h-3" />
+                                <span>Delete</span>
+                              </button>
+                            )}
                           </div>
                         </div>
                       </div>
@@ -788,12 +1149,51 @@ export const InspectionWorkspacePage: React.FC<InspectionWorkspacePageProps> = (
                       className="p-3 bg-[#F8F7F4] border border-[#E6E3DC] rounded-lg text-xs space-y-2"
                     >
                       <p className="font-medium text-[#0F1E36]">
-                        {humanizeLabel(d.raisedByRole)} · Status: {humanizeLabel(d.status)}
+                        {d.id} · {humanizeLabel(d.raisedByRole)} · Status: {humanizeLabel(d.status)}
                       </p>
                       <p className="text-[#526071]">{d.reason}</p>
                       {d.resolutionNote && (
                         <p className="text-[#0F6B48]">Resolution: {d.resolutionNote}</p>
                       )}
+                      <div className="flex flex-wrap items-center gap-2 pt-1">
+                        {onRequestManualReview && d.status === 'open' && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await onRequestManualReview(d);
+                              setStatusMessage(
+                                `Manual independent review requested for dispute ${d.id}.`,
+                              );
+                            }}
+                            className="px-2.5 py-1.5 text-[11px] font-medium text-[#92400E] bg-[#FFFBEB] border border-[#FDE68A] hover:bg-[#FEF3C7] rounded-md cursor-pointer"
+                          >
+                            Request Manual Review
+                          </button>
+                        )}
+                        {onGenerateDisputePdf && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const url = await onGenerateDisputePdf(d);
+                              setDisputePdfUrls((prev) => ({ ...prev, [d.id]: url }));
+                              setStatusMessage(`Neutral Dispute PDF generated for ${d.id}.`);
+                            }}
+                            className="px-2.5 py-1.5 text-[11px] font-medium text-[#0F1E36] bg-white border border-[#DCD8CE] hover:bg-[#F3F1EC] rounded-md cursor-pointer"
+                          >
+                            Generate Neutral Dispute PDF
+                          </button>
+                        )}
+                        {disputePdfUrls[d.id] && (
+                          <a
+                            href={disputePdfUrls[d.id]}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="px-2.5 py-1.5 text-[11px] font-medium text-[#0F6B48] bg-[#ECFDF5] border border-[#A7F3D0] rounded-md"
+                          >
+                            Download Dispute PDF
+                          </a>
+                        )}
+                      </div>
                       {d.status !== 'resolved' && !isFinalized && (
                         <div className="flex gap-2 pt-1">
                           <input
