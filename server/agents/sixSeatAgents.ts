@@ -66,16 +66,46 @@ function runCoordinatorPairing(req: OrchestrationRequest): {
   const start = Date.now();
   const roomMap = new Map(req.rooms.map((r) => [r.id, r]));
 
+  const tokenizeSurface = (text: string): Set<string> =>
+    new Set(
+      text
+        .toLowerCase()
+        .replace(/[^a-z0-9\s]/g, ' ')
+        .split(/\s+/)
+        .filter((t) => t.length >= 3 && !['the', 'and', 'room', 'view', 'wide', 'photo', 'move', 'out'].includes(t)),
+    );
+
   const pairs: ImagePair[] = req.currentImages.map((curr) => {
     const room = roomMap.get(curr.roomId);
-    // Match baseline photo from the same room prioritizing exact surfaceTag or viewpointLabel
+    // Strictly match baseline photos from the EXACT same roomId
     const roomBaselines = req.baselineImages.filter((b) => b.roomId === curr.roomId);
     const exactMatch = roomBaselines.find(
       (b) =>
         b.surfaceTag.toLowerCase() === curr.surfaceTag.toLowerCase() ||
         b.viewpointLabel.toLowerCase() === curr.viewpointLabel.toLowerCase(),
     );
-    const fallbackMatch = roomBaselines[0];
+
+    let bestMatch = exactMatch;
+    if (!bestMatch && roomBaselines.length > 0) {
+      const currTokens = tokenizeSurface(`${curr.surfaceTag} ${curr.viewpointLabel}`);
+      let bestOverlap = 0;
+      for (const candidate of roomBaselines) {
+        const candTokens = tokenizeSurface(`${candidate.surfaceTag} ${candidate.viewpointLabel}`);
+        let overlap = 0;
+        for (const tok of currTokens) {
+          if (candTokens.has(tok)) overlap += 1;
+        }
+        if (overlap > bestOverlap) {
+          bestOverlap = overlap;
+          bestMatch = candidate;
+        }
+      }
+      // Only fall back to roomBaselines[0] when there is a single room overview baseline,
+      // preventing accidental cross-surface mismatch (e.g. comparing a floor photo to a ceiling baseline).
+      if (!bestMatch && roomBaselines.length === 1) {
+        bestMatch = roomBaselines[0];
+      }
+    }
 
     return {
       roomId: curr.roomId,
@@ -83,7 +113,7 @@ function runCoordinatorPairing(req: OrchestrationRequest): {
       roomType: room?.roomType || curr.roomType,
       fixtures: room?.fixtures || [],
       current: curr,
-      baseline: exactMatch || fallbackMatch,
+      baseline: bestMatch,
     };
   });
 

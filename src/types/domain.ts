@@ -882,4 +882,187 @@ export function computeInsurancePortfolioStats(claims: InsuranceClaimCase[]) {
   };
 }
 
+// ------------------------------------------------------------------
+// Rent Payments, Owner-to-Tenant Money Returns & Payout Accounts
+// (UPI ID + Masked Bank Account & IFSC for Both Tenant and Landowner)
+// ------------------------------------------------------------------
+export type PayoutPreferredRail = 'upi' | 'bank_transfer';
+export type BankAccountType = 'savings' | 'current';
+
+export interface PayoutAccount {
+  id: string;
+  userId: string;
+  propertyId: string;
+  ownerId: string;
+  participantIds: string[];
+  role: 'landlord' | 'tenant' | 'property_manager';
+  accountHolderName: string;
+  upiId?: string;
+  bankName?: string;
+  accountNumberMasked?: string;
+  accountLast4?: string;
+  ifscCode?: string;
+  accountType?: BankAccountType;
+  preferredMethod: PayoutPreferredRail;
+  verified: boolean;
+  isDemo?: boolean;
+  demoLabel?: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export type RentTransactionDirection = 'tenant_to_owner' | 'owner_to_tenant';
+
+export type RentTransactionCategory =
+  | 'monthly_rent'
+  | 'maintenance'
+  | 'utility_bill'
+  | 'rent_refund'
+  | 'advance_return'
+  | 'deposit_balance_return'
+  | 'repair_reimbursement';
+
+export type RentTransactionStatus =
+  | 'due'
+  | 'overdue'
+  | 'payment_submitted'
+  | 'verified'
+  | 'returned';
+
+export type RentPaymentRail =
+  | 'upi'
+  | 'upi_qr'
+  | 'credit_card'
+  | 'debit_card'
+  | 'bank_transfer'
+  | 'imps_neft';
+
+export interface RentTransaction {
+  id: string;
+  propertyId: string;
+  ownerId: string;
+  participantIds: string[];
+  direction: RentTransactionDirection;
+  category: RentTransactionCategory;
+  billingPeriod: string;
+  payerUid?: string;
+  payerName: string;
+  payeeUid?: string;
+  payeeName: string;
+  currency: 'INR' | 'USD' | 'GBP';
+  amountDue: number;
+  amountPaid: number;
+  lateFee: number;
+  status: RentTransactionStatus;
+  paymentMethod?: RentPaymentRail;
+  targetUpiId?: string;
+  targetBankMasked?: string;
+  targetIfsc?: string;
+  utrReference?: string;
+  gatewaySessionId?: string;
+  cardBrand?: string;
+  cardLast4?: string;
+  receiptHash?: string;
+  dueDate?: string;
+  paidAt?: string;
+  verifiedByUid?: string;
+  verifiedByName?: string;
+  verifiedAt?: string;
+  notes?: string;
+  isDemo?: boolean;
+  demoLabel?: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export const RENT_CATEGORY_META: Record<
+  RentTransactionCategory,
+  { label: string; direction: RentTransactionDirection }
+> = {
+  monthly_rent: { label: 'Monthly Rent', direction: 'tenant_to_owner' },
+  maintenance: { label: 'Society Maintenance', direction: 'tenant_to_owner' },
+  utility_bill: { label: 'Utility Share', direction: 'tenant_to_owner' },
+  rent_refund: { label: 'Pro-Rata Rent Refund', direction: 'owner_to_tenant' },
+  advance_return: { label: 'Advance Return', direction: 'owner_to_tenant' },
+  deposit_balance_return: { label: 'Deposit Balance Return', direction: 'owner_to_tenant' },
+  repair_reimbursement: { label: 'Repair Reimbursement', direction: 'owner_to_tenant' },
+};
+
+export const RENT_STATUS_META: Record<
+  RentTransactionStatus,
+  { label: string; tone: 'emerald' | 'amber' | 'crimson' | 'slate' }
+> = {
+  due: { label: 'Due', tone: 'amber' },
+  overdue: { label: 'Overdue', tone: 'crimson' },
+  payment_submitted: { label: 'Payment Submitted', tone: 'amber' },
+  verified: { label: 'Paid & Verified', tone: 'emerald' },
+  returned: { label: 'Returned to Tenant', tone: 'emerald' },
+};
+
+export function maskBankAccountNumber(rawDigits: string): {
+  masked: string;
+  last4: string;
+} {
+  const digits = rawDigits.replace(/\D/g, '');
+  const last4 = digits.slice(-4);
+  return {
+    masked: `XXXX XXXX ${last4}`,
+    last4,
+  };
+}
+
+export function buildUpiPayIntent(params: {
+  upiId: string;
+  payeeName: string;
+  amount: number;
+  note: string;
+  currency?: string;
+}): string {
+  const qs = new URLSearchParams({
+    pa: params.upiId.trim(),
+    pn: params.payeeName.trim().slice(0, 60),
+    am: String(Math.max(0, Math.round(params.amount))),
+    cu: params.currency || 'INR',
+    tn: params.note.trim().slice(0, 80),
+  });
+  return `upi://pay?${qs.toString()}`;
+}
+
+export function computeRentPortfolioStats(transactions: RentTransaction[]) {
+  const tenantPayments = transactions.filter((t) => t.direction === 'tenant_to_owner');
+  const ownerReturns = transactions.filter((t) => t.direction === 'owner_to_tenant');
+
+  const totalRentCollected = tenantPayments
+    .filter((t) => t.status === 'verified' || t.status === 'payment_submitted')
+    .reduce((sum, t) => sum + t.amountPaid, 0);
+
+  const verifiedRentCollected = tenantPayments
+    .filter((t) => t.status === 'verified')
+    .reduce((sum, t) => sum + t.amountPaid, 0);
+
+  const pendingRentDue = tenantPayments
+    .filter((t) => t.status === 'due' || t.status === 'overdue')
+    .reduce((sum, t) => sum + Math.max(0, t.amountDue + t.lateFee - t.amountPaid), 0);
+
+  const overdueCount = tenantPayments.filter((t) => t.status === 'overdue').length;
+
+  const totalReturnedToTenants = ownerReturns
+    .filter((t) => t.status === 'returned' || t.status === 'verified' || t.status === 'payment_submitted')
+    .reduce((sum, t) => sum + t.amountPaid, 0);
+
+  const totalBilled = tenantPayments.reduce((sum, t) => sum + t.amountDue, 0);
+  const collectionRate = totalBilled > 0 ? Math.min(100, Math.round((totalRentCollected / totalBilled) * 100)) : 100;
+
+  return {
+    totalRentCollected,
+    verifiedRentCollected,
+    pendingRentDue,
+    overdueCount,
+    totalReturnedToTenants,
+    collectionRate,
+    totalTransactions: transactions.length,
+  };
+}
+
+
 

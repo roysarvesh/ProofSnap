@@ -4,10 +4,13 @@ import {
   Check,
   MessageCircle,
   Plus,
+  QrCode,
   Receipt,
   ShieldAlert,
   Wallet,
 } from 'lucide-react';
+import { PaymentGatewayModal } from '../components/PaymentGatewayModal';
+import type { GatewayCheckoutResponse } from '../services/apiClient';
 import {
   computeDepositSummary,
   DEPOSIT_CUSTODY_META,
@@ -65,6 +68,10 @@ interface DepositsPageProps {
   ) => Promise<void>;
   onAcknowledgeRefund: (depositId: string) => Promise<void>;
   onGenerateWhatsappAnnexure: (deposit: SecurityDepositLedger, property: Property) => Promise<AnnexureLink>;
+  onGatewayPaymentComplete?: (
+    deposit: SecurityDepositLedger,
+    receipt: GatewayCheckoutResponse,
+  ) => Promise<void>;
   onOpenInspection?: (inspectionId: string) => void;
 }
 
@@ -97,6 +104,7 @@ export const DepositsPage: React.FC<DepositsPageProps> = ({
   onRecordRefund,
   onAcknowledgeRefund,
   onGenerateWhatsappAnnexure,
+  onGatewayPaymentComplete,
   onOpenInspection,
 }) => {
   const [statusFilter, setStatusFilter] = useState('all');
@@ -105,6 +113,7 @@ export const DepositsPage: React.FC<DepositsPageProps> = ({
   );
   const [showDemandForm, setShowDemandForm] = useState(false);
   const [activeAction, setActiveAction] = useState<'none' | 'pay' | 'deduction' | 'refund'>('none');
+  const [gatewayOpen, setGatewayOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [successNote, setSuccessNote] = useState<string | null>(null);
@@ -641,7 +650,35 @@ export const DepositsPage: React.FC<DepositsPageProps> = ({
               setBusy(false);
             }
           }}
+          onOpenGateway={() => {
+            setActiveAction('none');
+            setGatewayOpen(true);
+          }}
           onOpenInspection={onOpenInspection}
+        />
+      )}
+
+      {selectedDeposit && selectedProperty && (
+        <PaymentGatewayModal
+          open={gatewayOpen}
+          onClose={() => setGatewayOpen(false)}
+          targetType="deposit"
+          targetId={selectedDeposit.id}
+          propertyId={selectedDeposit.propertyId}
+          propertyName={selectedProperty.name}
+          title={`Security Deposit · ${selectedDeposit.leaseReference}`}
+          payeeName={selectedDeposit.landlordName}
+          amount={Math.max(1, selectedDeposit.demandedAmount - selectedDeposit.paidAmount)}
+          currency={selectedDeposit.currency}
+          isDemoSession={isDemoSession}
+          onPaymentSuccess={async (receipt) => {
+            if (onGatewayPaymentComplete) {
+              await onGatewayPaymentComplete(selectedDeposit, receipt);
+            }
+            setSuccessNote(
+              `Security deposit captured via ${receipt.methodLabel} (Ref ${receipt.gatewayRef}).`,
+            );
+          }}
         />
       )}
     </div>
@@ -688,6 +725,7 @@ interface DepositDetailPanelProps {
   onSubmitRefund: () => void;
   onAcknowledgeRefund: () => void;
   onShareWhatsapp: () => void;
+  onOpenGateway: () => void;
   onOpenInspection?: (inspectionId: string) => void;
 }
 
@@ -731,6 +769,7 @@ const DepositDetailPanel: React.FC<DepositDetailPanelProps> = ({
   onSubmitRefund,
   onAcknowledgeRefund,
   onShareWhatsapp,
+  onOpenGateway,
   onOpenInspection,
 }) => {
   const sum = computeDepositSummary(deposit);
@@ -775,13 +814,23 @@ const DepositDetailPanel: React.FC<DepositDetailPanelProps> = ({
             <span>WhatsApp Annexure Link</span>
           </button>
           {deposit.paidAmount < deposit.demandedAmount && (
-            <button
-              type="button"
-              onClick={() => setActiveAction(activeAction === 'pay' ? 'none' : 'pay')}
-              className="px-3.5 py-2 text-xs font-medium text-white bg-[#157F56] hover:bg-[#0F6B48] rounded-lg whitespace-nowrap cursor-pointer"
-            >
-              Record Payment
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={onOpenGateway}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-[#050506] bg-[#D6B26E] hover:bg-[#E5C689] rounded-lg whitespace-nowrap cursor-pointer"
+              >
+                <QrCode className="w-3.5 h-3.5" />
+                <span>Pay via QR / Card</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveAction(activeAction === 'pay' ? 'none' : 'pay')}
+                className="px-3.5 py-2 text-xs font-medium text-white bg-[#157F56] hover:bg-[#0F6B48] rounded-lg whitespace-nowrap cursor-pointer"
+              >
+                Record Manual Payment
+              </button>
+            </>
           )}
           {deposit.paidAmount > 0 && !deposit.paymentVerifiedByLandlord && isManagerOrLandlord && (
             <button

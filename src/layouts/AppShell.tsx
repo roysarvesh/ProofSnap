@@ -17,15 +17,18 @@ import {
   Wallet,
   Link2,
   ShieldAlert,
+  Banknote,
 } from 'lucide-react';
 import type { DemoAccountInfo, UserProfile } from '../types/domain';
 import { humanizeLabel } from '../utils/format';
 import { ProofSnapLogo } from '../components/brand/ProofSnapLogo';
+import { ThemeToggleButton } from '../components/ui/ThemeToggleButton';
 
 export type NavSection =
   | 'overview'
   | 'properties'
   | 'inspections'
+  | 'rent'
   | 'deposits'
   | 'claims'
   | 'timeline'
@@ -54,6 +57,7 @@ const NAV_ITEMS: Array<{ id: NavSection; label: string; icon: React.ComponentTyp
   { id: 'overview', label: 'Overview', icon: LayoutDashboard },
   { id: 'properties', label: 'Properties', icon: Building2 },
   { id: 'inspections', label: 'Inspections', icon: ClipboardCheck },
+  { id: 'rent', label: 'Rent & Payouts', icon: Banknote },
   { id: 'deposits', label: 'Deposits', icon: Wallet },
   { id: 'claims', label: 'Insurance Claims', icon: ShieldAlert },
   { id: 'timeline', label: 'Evidence Timeline', icon: History },
@@ -119,9 +123,9 @@ export const AppShell: React.FC<AppShellProps> = ({
                 onSelectNav(item.id);
                 setMobileOpen(false);
               }}
-              className={`w-full flex items-center gap-3 px-3 py-2.5 text-[13.5px] rounded-[9px] transition-colors whitespace-nowrap cursor-pointer ${
+              className={`w-full flex items-center gap-3 px-3 py-2.5 text-[13.5px] rounded-[9px] transition-all duration-150 whitespace-nowrap cursor-pointer ${
                 active
-                  ? 'bg-[#19191F] text-[#F5F3EE] font-medium border border-[#D6B26E]/35'
+                  ? 'bg-[#19191F] text-[#F5F3EE] font-medium border border-[#D6B26E]/35 translate-x-0.5'
                   : 'text-[#A3A09A] hover:bg-white/[0.05] hover:text-[#F5F3EE] border border-transparent'
               }`}
             >
@@ -160,9 +164,9 @@ export const AppShell: React.FC<AppShellProps> = ({
   );
 
   return (
-    <div className="min-h-screen bg-[#F6F4EF] text-[#0E0E11] flex">
+    <div className="ps-workspace-canvas min-h-screen bg-[#F6F4EF] dark:bg-[#050506] text-[#0E0E11] dark:text-[#F5F3EE] flex transition-colors duration-200">
       {/* Desktop Obsidian Sidebar */}
-      <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:fixed lg:inset-y-0 border-r border-black/10">
+      <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:fixed lg:inset-y-0 border-r border-black/10 dark:border-white/10">
         {renderSidebarContent()}
       </aside>
 
@@ -170,7 +174,7 @@ export const AppShell: React.FC<AppShellProps> = ({
       {mobileOpen && (
         <div className="fixed inset-0 z-50 lg:hidden flex">
           <div
-            className="fixed inset-0 bg-black/60"
+            className="fixed inset-0 bg-black/65"
             onClick={() => setMobileOpen(false)}
           />
           <aside className="relative w-64 max-w-[82vw] z-10">
@@ -181,13 +185,13 @@ export const AppShell: React.FC<AppShellProps> = ({
 
       {/* Main Content Area */}
       <div className="flex-1 lg:pl-64 flex flex-col min-w-0">
-        {/* Contextual Top Bar */}
-        <header className="sticky top-0 z-30 h-16 bg-white/95 backdrop-blur-xs border-b border-[#E6E2D8] px-4 lg:px-8 flex items-center justify-between gap-4">
+        {/* Contextual Top Bar with Icon-Only Global Dark/Light Button on Every Page */}
+        <header className="sticky top-0 z-30 h-16 bg-white/95 dark:bg-[#0A0A0D]/95 backdrop-blur-md border-b border-[#E6E2D8] dark:border-white/10 px-4 lg:px-8 flex items-center justify-between gap-4 transition-colors duration-200">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setMobileOpen(true)}
-              className="lg:hidden p-2 -ml-2 text-[#43434A] hover:text-[#0E0E11]"
+              className="lg:hidden p-2 -ml-2 text-[#43434A] dark:text-[#B8B5AD] hover:text-[#0E0E11] dark:hover:text-[#F5F3EE]"
               aria-label="Open navigation menu"
             >
               <Menu className="w-5 h-5" />
@@ -195,12 +199,12 @@ export const AppShell: React.FC<AppShellProps> = ({
             <div className="flex items-center gap-2 text-sm min-w-0 truncate">
               {breadcrumb.map((part, i) => (
                 <React.Fragment key={`${part}-${i}`}>
-                  {i > 0 && <span className="text-[#9E9B93]">/</span>}
+                  {i > 0 && <span className="text-[#9E9B93] dark:text-[#66645E]">/</span>}
                   <span
                     className={
                       i === breadcrumb.length - 1
-                        ? 'font-semibold text-[#0E0E11] truncate'
-                        : 'text-[#686871] truncate'
+                        ? 'font-semibold text-[#0E0E11] dark:text-[#F5F3EE] truncate'
+                        : 'text-[#686871] dark:text-[#8E8B84] truncate'
                     }
                   >
                     {part}
@@ -210,20 +214,23 @@ export const AppShell: React.FC<AppShellProps> = ({
             </div>
           </div>
 
-          {primaryAction && (
-            <button
-              type="button"
-              onClick={primaryAction.onClick}
-              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-[#F5F3EE] bg-[#0E0E11] hover:bg-[#222229] rounded-[9px] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5 text-[#D6B26E]" />
-              <span>{primaryAction.label}</span>
-            </button>
-          )}
+          <div className="flex items-center gap-3 shrink-0">
+            {primaryAction && (
+              <button
+                type="button"
+                onClick={primaryAction.onClick}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-[#F5F3EE] dark:text-[#070708] bg-[#0E0E11] dark:bg-[#D6B26E] hover:bg-[#222229] dark:hover:bg-[#E5C585] rounded-[9px] transition-colors whitespace-nowrap shrink-0 cursor-pointer lp-detent-card"
+              >
+                <Plus className="w-3.5 h-3.5 text-[#D6B26E] dark:text-[#070708]" />
+                <span>{primaryAction.label}</span>
+              </button>
+            )}
+            <ThemeToggleButton />
+          </div>
         </header>
 
-        {/* Main Viewport */}
-        <main className="flex-1 px-4 py-6 lg:px-8 lg:py-8 max-w-[1280px] w-full mx-auto">
+        {/* Main Viewport with Macro Page-Transition Animation */}
+        <main className="ps-workspace-main flex-1 px-4 py-6 lg:px-8 lg:py-8 max-w-[1280px] w-full mx-auto">
           {isDemoSession && (
             <div className="mb-6 bg-[#111115] text-[#F5F3EE] border border-[#D6B26E]/35 rounded-[12px] px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
               <div className="text-[#C8C5BD] leading-relaxed">
@@ -268,7 +275,9 @@ export const AppShell: React.FC<AppShellProps> = ({
               </div>
             </div>
           )}
-          {children}
+          <div key={activeNav} className="ps-page-enter">
+            {children}
+          </div>
         </main>
       </div>
     </div>

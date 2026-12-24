@@ -7,35 +7,12 @@
   --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
 }
 
-@layer base {
-  html {
-    font-family: var(--font-sans);
-    color: #111114;
-    background-color: #050506;
-    -webkit-font-smoothing: antialiased;
-    -moz-osx-font-smoothing: grayscale;
-  }
-
-  h1, h2, h3, h4 {
-    font-family: var(--font-sans);
-    text-wrap: balance;
-  }
-
-  .font-editorial {
-    font-family: var(--font-display);
-    font-variation-settings: "opsz" 72, "SOFT" 30;
-  }
-
-  .tabular-nums {
-    font-variant-numeric: tabular-nums;
-  }
-}
-
 /* ==========================================================================
-   ProofSnap 2.0 — Obsidian Noir (Default) & Alabaster Archival (Light) Tokens
-   Zero blue/navy cast: pure obsidian carbon + champagne gold + jade seal.
-   Mirrored in /design-tokens/proofsnap.figma-tokens.json for Figma Tokens Studio.
+   ProofSnap 2.0 — Global Obsidian Noir (Default) & Alabaster Archival Tokens
+   Mirrored in /design-tokens/proofsnap.figma-tokens.json
    ========================================================================== */
+:root,
+[data-theme="dark"],
 [data-landing-theme="dark"] {
   --lp-canvas: #050506;
   --lp-canvas-accent: #0A0A0D;
@@ -47,7 +24,7 @@
   --lp-border-strong: rgba(245, 243, 238, 0.20);
   --lp-ink: #F5F3EE;
   --lp-ink-secondary: #B8B5AD;
-  --lp-ink-muted: #84817B;
+  --lp-ink-muted: #86837C;
   --lp-accent: #D6B26E;
   --lp-accent-hover: #E5C585;
   --lp-accent-soft: rgba(214, 178, 110, 0.12);
@@ -63,8 +40,20 @@
   --lp-danger-border: rgba(248, 113, 113, 0.34);
   --lp-focus-ring: #D6B26E;
   --lp-shadow-card: 0 1px 0 rgba(255, 255, 255, 0.04);
+  --lp-glass-bg: rgba(245, 243, 238, 0.06);
+  --lp-glass-ring: rgba(245, 243, 238, 0.14);
+  --ps-canvas: #050506;
+  --ps-surface: #0D0D10;
+  --ps-surface-2: #141419;
+  --ps-border: rgba(245, 243, 238, 0.10);
+  --ps-border-strong: rgba(245, 243, 238, 0.20);
+  --ps-ink: #F5F3EE;
+  --ps-ink-secondary: #C2BFB7;
+  --ps-ink-muted: #8E8B84;
+  --ps-accent: #D6B26E;
 }
 
+[data-theme="light"],
 [data-landing-theme="light"] {
   --lp-canvas: #F6F4EF;
   --lp-canvas-accent: #EEEAE0;
@@ -92,10 +81,142 @@
   --lp-danger-border: #F5B7B1;
   --lp-focus-ring: #9A742E;
   --lp-shadow-card: 0 1px 2px rgba(14, 14, 17, 0.05);
+  --lp-glass-bg: rgba(14, 14, 17, 0.05);
+  --lp-glass-ring: rgba(14, 14, 17, 0.12);
+  --ps-canvas: #F6F4EF;
+  --ps-surface: #FFFFFF;
+  --ps-surface-2: #F3F1EC;
+  --ps-border: rgba(17, 17, 20, 0.10);
+  --ps-border-strong: rgba(17, 17, 20, 0.22);
+  --ps-ink: #0E0E11;
+  --ps-ink-secondary: #43434A;
+  --ps-ink-muted: #686871;
+  --ps-accent: #9A742E;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    color: var(--lp-ink);
+    background-color: var(--lp-canvas);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  body {
+    color: var(--lp-ink);
+    background-color: var(--lp-canvas);
+  }
+
+  h1, h2, h3, h4 {
+    font-family: var(--font-sans);
+    text-wrap: balance;
+  }
+
+  .font-editorial {
+    font-family: var(--font-display);
+    font-variation-settings: "opsz" 72, "SOFT" 30;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
 }
 
 /* ==========================================================================
-   Restrained Motion System — Compositor-Only (transform, opacity)
+   Global Dark Mode Surface Harmonization for Secondary Workspace Pages
+   Preserves all button fills, semantic alerts, and primary CTAs cleanly.
+   ========================================================================== */
+.dark .ps-workspace-canvas {
+  background-color: #050506;
+  color: #F5F3EE;
+}
+
+.dark .ps-workspace-main section.bg-white,
+.dark .ps-workspace-main div.bg-white,
+.dark .ps-workspace-main form.bg-white,
+.dark .ps-workspace-main article.bg-white {
+  background-color: #0D0D10;
+  border-color: rgba(245, 243, 238, 0.10);
+  color: #F5F3EE;
+}
+
+.dark .ps-workspace-main .bg-\[\#FAF9F6\],
+.dark .ps-workspace-main .bg-\[\#F8F7F4\],
+.dark .ps-workspace-main .bg-\[\#F6F4EF\],
+.dark .ps-workspace-main .bg-\[\#F3F1EC\],
+.dark .ps-workspace-main .bg-\[\#F0EDE5\],
+.dark .ps-workspace-main .bg-\[\#EAE6DC\] {
+  background-color: #14141A;
+  color: #F5F3EE;
+}
+
+.dark .ps-workspace-main .bg-\[\#F3F7F5\] {
+  background-color: #151E1B;
+}
+
+.dark .ps-workspace-main .text-\[\#0F1E36\],
+.dark .ps-workspace-main .text-\[\#0E0E11\] {
+  color: #F5F3EE;
+}
+
+.dark .ps-workspace-main .text-\[\#42526E\],
+.dark .ps-workspace-main .text-\[\#526071\],
+.dark .ps-workspace-main .text-\[\#43434A\] {
+  color: #C2BFB7;
+}
+
+.dark .ps-workspace-main .text-\[\#6B778C\],
+.dark .ps-workspace-main .text-\[\#7A869A\],
+.dark .ps-workspace-main .text-\[\#686871\] {
+  color: #8E8B84;
+}
+
+.dark .ps-workspace-main .border-\[\#E6E3DC\],
+.dark .ps-workspace-main .border-\[\#E6E2D8\],
+.dark .ps-workspace-main .border-\[\#DCD8CE\],
+.dark .ps-workspace-main .border-\[\#DCD7CC\],
+.dark .ps-workspace-main .border-\[\#EFECE6\] {
+  border-color: rgba(245, 243, 238, 0.11);
+}
+
+.dark .ps-workspace-main .divide-\[\#E6E3DC\] > :not(:last-child),
+.dark .ps-workspace-main .divide-\[\#EFECE6\] > :not(:last-child) {
+  border-color: rgba(245, 243, 238, 0.08);
+}
+
+.dark .ps-workspace-main input,
+.dark .ps-workspace-main select,
+.dark .ps-workspace-main textarea {
+  background-color: #09090C;
+  color: #F5F3EE;
+  border-color: rgba(245, 243, 238, 0.18);
+}
+
+.dark .ps-workspace-main button.bg-white {
+  background-color: #15151B;
+  color: #F5F3EE;
+  border-color: rgba(245, 243, 238, 0.16);
+}
+
+.dark .ps-workspace-main button.bg-white:hover {
+  background-color: #1E1E27;
+}
+
+.dark .ps-workspace-main button.bg-\[\#0E0E11\],
+.dark .ps-workspace-main button.bg-\[\#0F1E36\] {
+  background-color: #D6B26E;
+  color: #070708;
+}
+
+.dark .ps-workspace-main button.bg-\[\#0E0E11\]:hover,
+.dark .ps-workspace-main button.bg-\[\#0F1E36\]:hover {
+  background-color: #E5C585;
+}
+
+/* ==========================================================================
+   Harborlux-Inspired Cinematic Motion & Workspace Macro Animations
+   Strictly compositor-only (transform, opacity). Full reduced-motion fallback.
    ========================================================================== */
 :root {
   --lp-ease-detent: cubic-bezier(0.16, 1, 0.3, 1);
@@ -104,107 +225,188 @@
   --lp-dur-detent: 340ms;
 }
 
-@keyframes lp-seal-ring {
+/* Lacquer Doors Split Opening */
+@keyframes ps-door-left-open {
+  0% { transform: translateX(0%); }
+  100% { transform: translateX(-102%); }
+}
+
+@keyframes ps-door-right-open {
+  0% { transform: translateX(0%); }
+  100% { transform: translateX(102%); }
+}
+
+/* Monumental Letter-by-Letter Stagger Rise */
+@keyframes ps-letter-rise {
   0% {
-    transform: scale(0.92);
-    opacity: 0.65;
-  }
-  70% {
-    transform: scale(1.22);
-    opacity: 0.12;
+    opacity: 0;
+    transform: translateY(0.18em);
   }
   100% {
-    transform: scale(1.28);
-    opacity: 0;
+    opacity: 1;
+    transform: translateY(0);
   }
+}
+
+/* Foreground Person Artifact Rising with Soft Settle (Harborlux Overshoot) */
+@keyframes ps-figure-rise {
+  0% {
+    opacity: 0;
+    transform: translateY(26%);
+  }
+  72% {
+    opacity: 1;
+    transform: translateY(-2.2%);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0%);
+  }
+}
+
+/* Subtle Atmospheric Horizon Drift */
+@keyframes ps-sky-drift {
+  0%, 100% {
+    transform: translateY(0%) scale(1.02);
+    opacity: 0.72;
+  }
+  50% {
+    transform: translateY(-1.6%) scale(1.05);
+    opacity: 0.92;
+  }
+}
+
+/* Forensic Workflow Scan Line */
+@keyframes ps-scan-beam {
+  0% { transform: translateY(-10%); opacity: 0; }
+  15% { opacity: 0.85; }
+  85% { opacity: 0.85; }
+  100% { transform: translateY(110%); opacity: 0; }
+}
+
+/* Workspace Page Macro Entrance */
+@keyframes ps-page-enter {
+  0% {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes lp-seal-ring {
+  0% { transform: scale(0.92); opacity: 0.65; }
+  70% { transform: scale(1.22); opacity: 0.12; }
+  100% { transform: scale(1.28); opacity: 0; }
 }
 
 @keyframes lp-aperture-in {
-  0% {
-    opacity: 0;
-    transform: scale(0.975);
-  }
-  100% {
-    opacity: 1;
-    transform: scale(1);
-  }
+  0% { opacity: 0; transform: scale(0.975); }
+  100% { opacity: 1; transform: scale(1); }
 }
 
-/* Editorial Masked Headline Reveal */
 @keyframes lp-text-reveal {
-  0% {
-    opacity: 0;
-    transform: translateY(18px);
-  }
-  100% {
-    opacity: 1;
-    transform: translateY(0);
-  }
+  0% { opacity: 0; transform: translateY(16px); }
+  100% { opacity: 1; transform: translateY(0); }
 }
 
-/* Cycling Editorial Focus Phrase Glide */
 @keyframes lp-phrase-enter {
-  0% {
-    opacity: 0;
-    transform: translateY(12px);
-  }
-  100% {
-    opacity: 1;
-    transform: translateY(0);
-  }
+  0% { opacity: 0; transform: translateY(10px); }
+  100% { opacity: 1; transform: translateY(0); }
 }
 
-/* Subtle Champagne-Gold Gradient Sweep on Animated Headline Accent */
 @keyframes lp-gold-shimmer {
-  0% {
-    background-position: 0% 50%;
-  }
-  50% {
-    background-position: 100% 50%;
-  }
-  100% {
-    background-position: 0% 50%;
-  }
+  0% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+  100% { background-position: 0% 50%; }
 }
 
-/* Animated ProofSnap Logo — Optical Viewfinder & Aperture Detent */
 @keyframes lp-logo-aperture-breathe {
-  0%, 100% {
-    transform: rotate(0deg) scale(1);
-    opacity: 0.92;
-  }
-  50% {
-    transform: rotate(22.5deg) scale(0.94);
-    opacity: 1;
-  }
+  0%, 100% { transform: rotate(0deg) scale(1); opacity: 0.92; }
+  50% { transform: rotate(22.5deg) scale(0.94); opacity: 1; }
 }
 
 @keyframes lp-logo-diamond-pulse {
-  0%, 100% {
-    transform: scale(1);
-    opacity: 0.9;
-  }
-  50% {
-    transform: scale(1.16);
-    opacity: 1;
-  }
+  0%, 100% { transform: scale(1); opacity: 0.9; }
+  50% { transform: scale(1.16); opacity: 1; }
 }
 
-.lp-text-reveal-1 {
-  animation: lp-text-reveal 480ms var(--lp-ease-detent) 40ms both;
+.ps-door-left {
+  animation: ps-door-left-open 1.05s cubic-bezier(0.16, 0.25, 0.8, 1) 120ms forwards;
 }
 
-.lp-text-reveal-2 {
-  animation: lp-text-reveal 520ms var(--lp-ease-detent) 140ms both;
+.ps-door-right {
+  animation: ps-door-right-open 1.15s cubic-bezier(0.4, 0.6, 0.9, 1) 120ms forwards;
 }
 
-.lp-text-reveal-3 {
-  animation: lp-text-reveal 560ms var(--lp-ease-detent) 230ms both;
+.ps-letter-span {
+  display: inline-block;
+  animation: ps-letter-rise 680ms cubic-bezier(0.2, 0.65, 0.3, 1) both;
 }
 
-.lp-phrase-slot {
-  animation: lp-phrase-enter 420ms var(--lp-ease-detent) both;
+.ps-figure-stage {
+  animation: ps-figure-rise 1.65s cubic-bezier(0.2, 0.55, 0.25, 1) 420ms both;
 }
+
+.ps-sky-drift {
+  animation: ps-sky-drift 11s ease-in-out infinite;
+}
+
+.ps-scan-line {
+  animation: ps-scan-beam 2.6s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.ps-page-enter {
+  animation: ps-page-enter 260ms var(--lp-ease-detent) both;
+}
+
+.ps-macro-card {
+  transition: transform 200ms var(--lp-ease-detent),
+    border-color 200ms var(--lp-ease-standard),
+    background-color 200ms var(--lp-ease-standard),
+    box-shadow 220ms var(--lp-ease-standard);
+}
+
+.ps-macro-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--lp-accent-border);
+  box-shadow: 0 10px 28px -18px rgba(214, 178, 110, 0.34);
+}
+
+/* Global tactile interactive design across all secondary workspace pages */
+.ps-workspace-main section.rounded-xl,
+.ps-workspace-main article.rounded-xl,
+.ps-workspace-main div.rounded-xl.border {
+  transition: border-color 190ms var(--lp-ease-standard),
+    box-shadow 210ms var(--lp-ease-standard),
+    background-color 190ms var(--lp-ease-standard);
+}
+
+.ps-workspace-main tbody tr {
+  transition: background-color 150ms var(--lp-ease-standard);
+}
+
+.ps-workspace-main tbody tr:hover {
+  background-color: rgba(214, 178, 110, 0.06);
+}
+
+.ps-workspace-main button {
+  transition: transform 150ms var(--lp-ease-detent),
+    background-color 160ms var(--lp-ease-standard),
+    border-color 160ms var(--lp-ease-standard),
+    color 160ms var(--lp-ease-standard);
+}
+
+.ps-workspace-main button:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+.lp-text-reveal-1 { animation: lp-text-reveal 480ms var(--lp-ease-detent) 120ms both; }
+.lp-text-reveal-2 { animation: lp-text-reveal 520ms var(--lp-ease-detent) 220ms both; }
+.lp-text-reveal-3 { animation: lp-text-reveal 560ms var(--lp-ease-detent) 320ms both; }
+.lp-phrase-slot { animation: lp-phrase-enter 420ms var(--lp-ease-detent) both; }
 
 .lp-gold-text {
   background-image: linear-gradient(
@@ -221,13 +423,9 @@
   animation: lp-gold-shimmer 7s ease-in-out infinite;
 }
 
+[data-theme="light"] .lp-gold-text,
 [data-landing-theme="light"] .lp-gold-text {
-  background-image: linear-gradient(
-    105deg,
-    #8A6320 0%,
-    #C59643 48%,
-    #7D591B 100%
-  );
+  background-image: linear-gradient(105deg, #8A6320 0%, #C59643 48%, #7D591B 100%);
 }
 
 .lp-logo-aperture {
@@ -271,34 +469,90 @@
     background-color var(--lp-dur-micro) var(--lp-ease-standard);
 }
 
-.lp-detent-card:hover:not(:disabled) {
-  transform: translateY(-1px);
-}
-
-.lp-detent-card:active:not(:disabled) {
-  transform: scale(0.992);
-}
-
-.lp-media-frame img {
-  transition: transform 420ms var(--lp-ease-detent);
-}
-
-.lp-media-frame:hover img {
-  transform: scale(1.015);
-}
+.lp-detent-card:hover:not(:disabled) { transform: translateY(-1px); }
+.lp-detent-card:active:not(:disabled) { transform: scale(0.992); }
 
 .lp-focus-ring:focus-visible {
   outline: 2px solid var(--lp-focus-ring);
   outline-offset: 2px;
 }
 
+/* ==========================================================================
+   3D Metallic Payment Card Flip (Credit / Debit Gateway) & Interactive Hero Ripples
+   ========================================================================== */
+.ps-card-scene {
+  perspective: 900px;
+}
+
+.ps-card-inner {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+  transition: transform 520ms var(--lp-ease-detent);
+}
+
+.ps-card-inner.is-flipped {
+  transform: rotateY(180deg);
+}
+
+.ps-card-face {
+  position: absolute;
+  inset: 0;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.ps-card-back {
+  transform: rotateY(180deg);
+}
+
+@keyframes ps-click-ripple {
+  0% {
+    transform: translate(-50%, -50%) scale(0.3);
+    opacity: 0.9;
+  }
+  75% {
+    transform: translate(-50%, -50%) scale(2.4);
+    opacity: 0.25;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(3);
+    opacity: 0;
+  }
+}
+
+.ps-click-ripple {
+  animation: ps-click-ripple 900ms var(--lp-ease-detent) forwards;
+}
+
+.ps-hero-letter {
+  display: inline-block;
+  transition: transform 220ms var(--lp-ease-detent), color 220ms var(--lp-ease-standard);
+}
+
+.ps-hero-letter:hover {
+  transform: translateY(-4px);
+  color: #E5C585;
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .ps-door-left,
+  .ps-door-right,
+  .ps-letter-span,
+  .ps-figure-stage,
+  .ps-sky-drift,
+  .ps-scan-line,
+  .ps-page-enter,
+  .ps-macro-card,
+  .ps-card-inner,
+  .ps-click-ripple,
+  .ps-hero-letter,
   .lp-seal-outer,
   .group:hover .lp-seal-outer,
   .lp-seal-active .lp-seal-outer,
   .lp-aperture-panel,
   .lp-detent-card,
-  .lp-media-frame img,
   .lp-text-reveal-1,
   .lp-text-reveal-2,
   .lp-text-reveal-3,
@@ -313,20 +567,7 @@
 }
 
 /* Subtle architectural scrollbars */
-::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
-
-::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-::-webkit-scrollbar-thumb {
-  background: #3A3A42;
-  border-radius: 3px;
-}
-
-::-webkit-scrollbar-thumb:hover {
-  background: #55555F;
-}
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: #3A3A42; border-radius: 3px; }
+::-webkit-scrollbar-thumb:hover { background: #55555F; }

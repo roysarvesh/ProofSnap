@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowLeft, ArrowUpRight, Building2, Plus, UserPlus } from 'lucide-react';
+import { ArrowLeft, ArrowUpRight, Building2, Plus, Search, UserPlus } from 'lucide-react';
 import type {
   Inspection,
   InspectionType,
@@ -81,8 +81,9 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
   const [inspTitle, setInspTitle] = useState('');
   const [baselineId, setBaselineId] = useState('');
 
-  // Tenant invite
+  // Tenant invite & portfolio search
   const [inviteEmail, setInviteEmail] = useState('');
+  const [propertySearch, setPropertySearch] = useState('');
 
   const selectedProperty = properties.find((p) => p.id === selectedPropertyId) || null;
 
@@ -476,15 +477,38 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
     );
   }
 
+  const filteredProperties = propertySearch.trim()
+    ? properties.filter((p) => {
+        const q = propertySearch.trim().toLowerCase();
+        return (
+          p.name.toLowerCase().includes(q) ||
+          p.address.toLowerCase().includes(q) ||
+          (p.tenantName || '').toLowerCase().includes(q)
+        );
+      })
+    : properties;
+
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-4">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold text-[#0F1E36]">Properties</h1>
+          <h1 className="font-editorial text-2xl font-semibold text-[#0F1E36]">Properties</h1>
           <p className="mt-1 text-sm text-[#526071]">
             Register rental properties, manage room fixture inventories, and assign tenant access.
           </p>
         </div>
+        {properties.length > 0 && (
+          <div className="relative w-full sm:w-72">
+            <Search className="w-3.5 h-3.5 text-[#7A869A] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="search"
+              value={propertySearch}
+              onChange={(e) => setPropertySearch(e.target.value)}
+              placeholder="Search property, address, tenant…"
+              className="w-full pl-9 pr-3 py-2 text-xs bg-white border border-[#DCD8CE] rounded-lg focus:outline-none focus:border-[#D6B26E]"
+            />
+          </div>
+        )}
       </div>
 
       {/* Inline Registration Form Drawer */}
@@ -586,7 +610,7 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
         </div>
       ) : (
         <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-5">
-          {properties.map((prop) => {
+          {filteredProperties.map((prop) => {
             const roomCount = rooms.filter((r) => r.propertyId === prop.id).length;
             const inspCount = inspections.filter((i) => i.propertyId === prop.id).length;
             return (
@@ -594,7 +618,7 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
                 key={prop.id}
                 type="button"
                 onClick={() => onSelectProperty(prop.id)}
-                className="text-left bg-white border border-[#E6E3DC] hover:border-[#0F1E36]/40 rounded-xl overflow-hidden transition-colors flex flex-col cursor-pointer"
+                className="group ps-macro-card text-left bg-white border border-[#E6E3DC] hover:border-[#D6B26E]/60 rounded-xl overflow-hidden flex flex-col cursor-pointer"
               >
                 <div className="aspect-[16/9] w-full bg-[#EFECE6] overflow-hidden">
                   {prop.coverImageUrl ? (
@@ -602,7 +626,7 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
                       src={prop.coverImageUrl}
                       alt={prop.name}
                       referrerPolicy="no-referrer"
-                      className="w-full h-full object-cover"
+                      className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
                     />
                   ) : (
                     <div className="w-full h-full flex flex-col items-center justify-center bg-[#F3F1EC] text-[#6B778C]">
@@ -620,7 +644,7 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
                     <span>
                       {roomCount} rooms · {inspCount} inspections
                     </span>
-                    <ArrowUpRight className="w-4 h-4 text-[#0F1E36]" />
+                    <ArrowUpRight className="w-4 h-4 text-[#0F1E36] transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
                   </div>
                 </div>
               </button>

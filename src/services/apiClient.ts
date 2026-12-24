@@ -4,6 +4,7 @@ import type {
   AnnexureLink,
   AuditChainVerification,
   AuditLog,
+  BankAccountType,
   CaptureMethod,
   Comment,
   DemoAccountInfo,
@@ -18,8 +19,14 @@ import type {
   InsuranceAdjusterDecisionType,
   InsuranceClaimCase,
   InsurancePerilType,
+  PayoutAccount,
+  PayoutPreferredRail,
   Property,
   PublicAnnexurePayload,
+  RentPaymentRail,
+  RentTransaction,
+  RentTransactionCategory,
+  RentTransactionDirection,
   Room,
   SecurityDepositLedger,
   VisualFinding,
@@ -919,5 +926,164 @@ export async function fetchInsuranceWebhookPreview(
   return data;
 }
 
+// ------------------------------------------------------------------
+// Rent Payments, Owner-to-Tenant Money Returns & UPI/Bank Payout Accounts
+// ------------------------------------------------------------------
+export async function saveDemoPayoutAccount(params: {
+  propertyId: string;
+  accountHolderName: string;
+  upiId?: string;
+  bankName?: string;
+  accountNumber?: string;
+  ifscCode?: string;
+  accountType?: BankAccountType;
+  preferredMethod: PayoutPreferredRail;
+}): Promise<PayoutAccount> {
+  const headers = await getAuthHeaders();
+  const res = await fetch('/api/v1/payout-accounts', {
+    method: 'POST',
+    headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify(params),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Unable to save UPI / Bank payout details.');
+  return data;
+}
+
+export async function createDemoRentTransaction(params: {
+  propertyId: string;
+  direction: RentTransactionDirection;
+  category: RentTransactionCategory;
+  billingPeriod: string;
+  currency: 'INR' | 'USD' | 'GBP';
+  amountDue: number;
+  lateFee?: number;
+  dueDate?: string;
+  paymentMethod?: RentPaymentRail;
+  utrReference?: string;
+  notes?: string;
+}): Promise<RentTransaction> {
+  const headers = await getAuthHeaders();
+  const res = await fetch('/api/v1/rent/transactions', {
+    method: 'POST',
+    headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify(params),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Unable to create rent or return record.');
+  return data;
+}
+
+export async function payDemoRentTransaction(
+  txId: string,
+  params: {
+    amountPaid: number;
+    paymentMethod: RentPaymentRail;
+    utrReference: string;
+    notes?: string;
+  },
+): Promise<RentTransaction> {
+  const headers = await getAuthHeaders();
+  const res = await fetch(`/api/v1/rent/transactions/${encodeURIComponent(txId)}/pay`, {
+    method: 'POST',
+    headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify(params),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Unable to record rent payment.');
+  return data;
+}
+
+export async function verifyDemoRentTransaction(txId: string): Promise<RentTransaction> {
+  const headers = await getAuthHeaders();
+  const res = await fetch(`/api/v1/rent/transactions/${encodeURIComponent(txId)}/verify`, {
+    method: 'POST',
+    headers,
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Unable to confirm rent transaction.');
+  return data;
+}
+
+// ------------------------------------------------------------------
+// PCI-Safe Payment Gateway APIs (UPI QR, Credit Card, Debit Card)
+// ------------------------------------------------------------------
+export interface GatewayQrIntentResponse {
+  gatewaySessionId: string;
+  signature: string;
+  upiId: string;
+  payeeName: string;
+  amount: number;
+  currency: 'INR' | 'USD' | 'GBP';
+  upiUri: string;
+  qrDataUrl: string;
+  expiresAt: string;
+}
+
+export interface GatewayCheckoutResponse {
+  captured: boolean;
+  targetType: 'rent' | 'deposit';
+  gatewaySessionId: string;
+  gatewayRef: string;
+  paymentMethod: 'upi_qr' | 'credit_card' | 'debit_card';
+  methodLabel: string;
+  cardBrand?: string;
+  cardLast4?: string;
+  receiptHash: string;
+  settledAt: string;
+  rentTransaction?: RentTransaction;
+  deposit?: SecurityDepositLedger;
+}
+
+export async function createGatewayQrIntent(params: {
+  targetType: 'rent' | 'deposit';
+  targetId: string;
+  propertyId: string;
+  amount: number;
+  currency: 'INR' | 'USD' | 'GBP';
+  payeeName?: string;
+  upiId?: string;
+  note?: string;
+}): Promise<GatewayQrIntentResponse> {
+  const headers = await getAuthHeaders();
+  const res = await fetch('/api/v1/payments/gateway/qr-intent', {
+    method: 'POST',
+    headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify(params),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Unable to generate UPI QR payment code.');
+  return data;
+}
+
+export async function executePaymentGatewayCheckout(params: {
+  targetType: 'rent' | 'deposit';
+  targetId: string;
+  propertyId: string;
+  amount: number;
+  currency: 'INR' | 'USD' | 'GBP';
+  method: 'upi_qr' | 'credit_card' | 'debit_card';
+  gatewaySessionId?: string;
+  upiReference?: string;
+  cardholderName?: string;
+  cardNumber?: string;
+  expiryMonth?: number;
+  expiryYear?: number;
+  cvv?: string;
+  otpCode?: string;
+  notes?: string;
+}): Promise<GatewayCheckoutResponse> {
+  const headers = await getAuthHeaders();
+  const res = await fetch('/api/v1/payments/gateway/checkout', {
+    method: 'POST',
+    headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify(params),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Payment gateway authorization failed.');
+  return data;
+}
+
 export type { AgentRun };
+
 

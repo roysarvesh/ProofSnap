@@ -12,6 +12,7 @@ import {
 import {
   CLASSIFICATION_META,
   computeInsurancePortfolioStats,
+  computeRentPortfolioStats,
   TRUST_CATEGORY_META,
   type Comment,
   type Dispute,
@@ -19,7 +20,9 @@ import {
   type InspectionImage,
   type InspectionReport,
   type InsuranceClaimCase,
+  type PayoutAccount,
   type Property,
+  type RentTransaction,
   type SecurityDepositLedger,
   type UserProfile,
   type VisualFinding,
@@ -38,12 +41,15 @@ interface OverviewPageProps {
   reports: InspectionReport[];
   deposits?: SecurityDepositLedger[];
   insuranceClaims?: InsuranceClaimCase[];
+  rentTransactions?: RentTransaction[];
+  payoutAccounts?: PayoutAccount[];
   isDemoSession?: boolean;
   seedingDemo: boolean;
   onLoadDemo: () => void;
   onAcceptInvite: (property: Property) => void;
   onOpenInspection: (inspectionId: string) => void;
   onOpenProperty: (propertyId: string) => void;
+  onOpenRent: () => void;
   onOpenDeposits: () => void;
   onOpenClaims: () => void;
   onOpenTimeline: () => void;
@@ -98,7 +104,7 @@ const AnimatedKpiValue: React.FC<{ value: number; alert?: boolean }> = ({ value,
   return (
     <p
       className={`mt-2 text-3xl font-semibold font-mono tabular-nums ${
-        alert ? 'text-[#B42318]' : 'text-[#0E0E11]'
+        alert ? 'text-[#B42318] dark:text-[#F87171]' : 'text-[#0E0E11] dark:text-[#F5F3EE]'
       }`}
     >
       {animated}
@@ -118,12 +124,15 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
   reports,
   deposits = [],
   insuranceClaims = [],
+  rentTransactions = [],
+  payoutAccounts = [],
   isDemoSession = false,
   seedingDemo,
   onLoadDemo,
   onAcceptInvite,
   onOpenInspection,
   onOpenProperty,
+  onOpenRent,
   onOpenDeposits,
   onOpenClaims,
   onOpenTimeline,
@@ -135,7 +144,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
 
   // Dynamic interactive dashboard filters
   const [selectedPropertyScope, setSelectedPropertyScope] = useState<string>('all');
-  const [analyticsLens, setAnalyticsLens] = useState<'evidence' | 'deposits' | 'claims'>('evidence');
+  const [analyticsLens, setAnalyticsLens] = useState<'evidence' | 'rent' | 'deposits' | 'claims'>('evidence');
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'finalized' | 'disputed'>('all');
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -235,6 +244,19 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
     [scopedDeposits],
   );
 
+  const scopedRentTransactions = useMemo(
+    () =>
+      selectedPropertyScope === 'all'
+        ? rentTransactions
+        : rentTransactions.filter((t) => t.propertyId === selectedPropertyScope),
+    [rentTransactions, selectedPropertyScope],
+  );
+
+  const rentStats = useMemo(
+    () => computeRentPortfolioStats(scopedRentTransactions),
+    [scopedRentTransactions],
+  );
+
   const claimStats = useMemo(() => computeInsurancePortfolioStats(scopedClaims), [scopedClaims]);
 
   // Dynamic per-property analytics bar data
@@ -244,30 +266,37 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
       const pImgs = images.filter((im) => im.propertyId === p.id);
       const pDeposits = deposits.filter((d) => d.propertyId === p.id);
       const pClaims = insuranceClaims.filter((c) => c.propertyId === p.id);
+      const pRent = rentTransactions.filter((t) => t.propertyId === p.id);
+      const pRentStats = computeRentPortfolioStats(pRent);
       const paidDep = pDeposits.reduce((s, d) => s + d.paidAmount, 0);
       const claimedAmt = pClaims.reduce((s, c) => s + c.claimedAmount, 0);
       const hasAlert =
         pImgs.some((im) => im.trustAssessment?.category === 'INDICATORS_DETECTED') ||
-        pClaims.some((c) => c.claimStage === 'siu_fraud_hold');
+        pClaims.some((c) => c.claimStage === 'siu_fraud_hold') ||
+        pRentStats.overdueCount > 0;
       return {
         id: p.id,
         name: p.name,
         inspectionCount: pInsps.length,
         imageCount: pImgs.length,
+        rentCollected: pRentStats.totalRentCollected,
+        rentPending: pRentStats.pendingRentDue,
         paidDeposit: paidDep,
         claimedAmount: claimedAmt,
         hasAlert,
       };
     });
-  }, [properties, inspections, images, deposits, insuranceClaims]);
+  }, [properties, inspections, images, deposits, insuranceClaims, rentTransactions]);
 
   const maxBreakdownMetric = useMemo(() => {
     const vals = propertyBreakdown.map((row) =>
       analyticsLens === 'evidence'
         ? Math.max(1, row.imageCount)
-        : analyticsLens === 'deposits'
-          ? Math.max(1, row.paidDeposit)
-          : Math.max(1, row.claimedAmount),
+        : analyticsLens === 'rent'
+          ? Math.max(1, row.rentCollected + row.rentPending)
+          : analyticsLens === 'deposits'
+            ? Math.max(1, row.paidDeposit)
+            : Math.max(1, row.claimedAmount),
     );
     return Math.max(1, ...vals);
   }, [propertyBreakdown, analyticsLens]);
@@ -379,19 +408,39 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
           </div>
         </section>
 
-        {/* Security Deposit & Insurance Claims Summary Strip */}
-        {(scopedDeposits.length > 0 || scopedClaims.length > 0) && (
-          <section className="grid md:grid-cols-2 gap-4">
-            <div className="bg-white border border-[#E6E2D8] rounded-[12px] p-5 flex items-center justify-between gap-4">
+        {/* Rent, Security Deposit & Insurance Claims Summary Strip */}
+        {(scopedRentTransactions.length > 0 || scopedDeposits.length > 0 || scopedClaims.length > 0) && (
+          <section className="grid md:grid-cols-3 gap-4">
+            <div className="ps-macro-card bg-white border border-[#E6E2D8] rounded-[12px] p-5 flex items-center justify-between gap-4">
+              <div className="min-w-0">
+                <p className="text-xs font-medium text-[#686871]">Rent &amp; Owner Returns</p>
+                <p className="mt-1 text-lg font-semibold font-mono tabular-nums text-[#0E0E11]">
+                  Due {formatMoney(rentStats.pendingRentDue, 'INR')}
+                </p>
+                <p className="mt-0.5 text-xs text-[#686871] font-mono tabular-nums">
+                  Paid {formatMoney(rentStats.totalRentCollected, 'INR')} · Returned{' '}
+                  {formatMoney(rentStats.totalReturnedToTenants, 'INR')}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={onOpenRent}
+                className="inline-flex items-center gap-1 px-3 py-2 text-xs font-medium text-[#0E0E11] bg-white border border-[#DCD7CC] hover:bg-[#F0EDE5] rounded-[9px] whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <span>Pay / UPI</span>
+                <ArrowUpRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            <div className="ps-macro-card bg-white border border-[#E6E2D8] rounded-[12px] p-5 flex items-center justify-between gap-4">
               <div className="min-w-0">
                 <p className="text-xs font-medium text-[#686871]">Security Deposit Transparency</p>
                 <p className="mt-1 text-lg font-semibold font-mono tabular-nums text-[#0E0E11]">
-                  Paid {formatMoney(depositTotals.paid, 'INR')} · Returned{' '}
-                  {formatMoney(depositTotals.returned, 'INR')}
+                  Paid {formatMoney(depositTotals.paid, 'INR')}
                 </p>
                 <p className="mt-0.5 text-xs text-[#686871] font-mono tabular-nums">
-                  {scopedDeposits.length} deposit ledger{scopedDeposits.length === 1 ? '' : 's'} ·
-                  Demanded {formatMoney(depositTotals.demanded, 'INR')}
+                  Returned {formatMoney(depositTotals.returned, 'INR')} · Demanded{' '}
+                  {formatMoney(depositTotals.demanded, 'INR')}
                 </p>
               </div>
               <button
@@ -404,16 +453,16 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
               </button>
             </div>
 
-            <div className="bg-white border border-[#E6E2D8] rounded-[12px] p-5 flex items-center justify-between gap-4">
+            <div className="ps-macro-card bg-white border border-[#E6E2D8] rounded-[12px] p-5 flex items-center justify-between gap-4">
               <div className="min-w-0">
                 <p className="text-xs font-medium text-[#686871]">
-                  Insurance Pre-Policy &amp; FNOL Claims
+                  Insurance Pre-Policy &amp; FNOL
                 </p>
                 <p className="mt-1 text-lg font-semibold font-mono tabular-nums text-[#0E0E11]">
                   {formatMoney(claimStats.totalClaimed, 'INR')} Claimed
                 </p>
                 <p className="mt-0.5 text-xs text-[#686871] font-mono tabular-nums">
-                  {claimStats.totalClaims} claim dossier{claimStats.totalClaims === 1 ? '' : 's'} ·{' '}
+                  {claimStats.totalClaims} dossier{claimStats.totalClaims === 1 ? '' : 's'} ·{' '}
                   {claimStats.siuCount} SIU hold{claimStats.siuCount === 1 ? '' : 's'}
                 </p>
               </div>
@@ -671,7 +720,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
         {kpis.map((kpi) => (
           <div
             key={kpi.label}
-            className="bg-white border border-[#E6E2D8] rounded-[12px] p-5 transition-colors hover:border-[#9A742E]/45"
+            className="ps-macro-card bg-white border border-[#E6E2D8] rounded-[12px] p-5 hover:border-[#9A742E]/55 dark:hover:border-[#D6B26E]/45"
           >
             <p className="text-xs font-medium text-[#686871]">{kpi.label}</p>
             <AnimatedKpiValue value={kpi.value} alert={kpi.alert} />
@@ -689,16 +738,19 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
               <h2 className="mt-0.5 text-lg font-medium font-editorial text-[#F5F3EE]">
                 {analyticsLens === 'evidence'
                   ? 'Evidence Integrity & Photo Volume by Property'
-                  : analyticsLens === 'deposits'
-                    ? 'Security Deposit Capital Paid vs. Returned'
-                    : 'Insurance FNOL Exposure & Fraud Hold Distribution'}
+                  : analyticsLens === 'rent'
+                    ? 'Monthly Rent Collection & Owner Returns by Property'
+                    : analyticsLens === 'deposits'
+                      ? 'Security Deposit Capital Paid vs. Returned'
+                      : 'Insurance FNOL Exposure & Fraud Hold Distribution'}
               </h2>
             </div>
 
-            <div className="flex items-center gap-1 p-1 bg-[#16161C] border border-white/10 rounded-[9px]">
+            <div className="flex flex-wrap items-center gap-1 p-1 bg-[#16161C] border border-white/10 rounded-[9px]">
               {(
                 [
                   { id: 'evidence', label: 'Evidence & Trust' },
+                  { id: 'rent', label: 'Rent & Payouts' },
                   { id: 'deposits', label: 'Deposits' },
                   { id: 'claims', label: 'Insurance FNOL' },
                 ] as const
@@ -726,9 +778,11 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
                 const rawValue =
                   analyticsLens === 'evidence'
                     ? row.imageCount
-                    : analyticsLens === 'deposits'
-                      ? row.paidDeposit
-                      : row.claimedAmount;
+                    : analyticsLens === 'rent'
+                      ? row.rentCollected + row.rentPending
+                      : analyticsLens === 'deposits'
+                        ? row.paidDeposit
+                        : row.claimedAmount;
                 const pct = Math.max(6, Math.round((rawValue / maxBreakdownMetric) * 100));
                 const isSelected = selectedPropertyScope === row.id;
 
@@ -753,9 +807,11 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
                       <span className="font-mono tabular-nums text-[#D6B26E] shrink-0">
                         {analyticsLens === 'evidence'
                           ? `${row.imageCount} photo${row.imageCount === 1 ? '' : 's'} · ${row.inspectionCount} insp.`
-                          : analyticsLens === 'deposits'
-                            ? formatMoney(row.paidDeposit, 'INR')
-                            : formatMoney(row.claimedAmount, 'INR')}
+                          : analyticsLens === 'rent'
+                            ? `${formatMoney(row.rentCollected, 'INR')} paid · ${formatMoney(row.rentPending, 'INR')} due`
+                            : analyticsLens === 'deposits'
+                              ? formatMoney(row.paidDeposit, 'INR')
+                              : formatMoney(row.claimedAmount, 'INR')}
                       </span>
                     </div>
                     <div className="h-2 w-full bg-white/[0.07] rounded-full overflow-hidden">
@@ -765,7 +821,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
                           width: `${pct}%`,
                           backgroundColor: row.hasAlert
                             ? '#D6B26E'
-                            : analyticsLens === 'claims'
+                            : analyticsLens === 'claims' || analyticsLens === 'rent'
                               ? '#45C494'
                               : '#D6B26E',
                         }}
@@ -796,6 +852,32 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
                     className="w-full py-2 px-3 text-xs font-medium text-[#070708] bg-[#D6B26E] hover:bg-[#E5C585] rounded-[8px] flex items-center justify-center gap-1.5 cursor-pointer"
                   >
                     <span>Open Image Trust Analyzer</span>
+                    <ArrowUpRight className="w-3.5 h-3.5" />
+                  </button>
+                </>
+              )}
+
+              {analyticsLens === 'rent' && (
+                <>
+                  <div>
+                    <p className="text-xs text-[#9C9992]">Rent Collected &amp; Owner Returns</p>
+                    <p className="mt-1 text-2xl font-semibold font-mono tabular-nums text-[#F5F3EE]">
+                      {formatMoney(rentStats.totalRentCollected, 'INR')}
+                    </p>
+                    <p className="mt-1 text-xs text-[#45C494] font-mono tabular-nums">
+                      Pending: {formatMoney(rentStats.pendingRentDue, 'INR')} · Returned:{' '}
+                      {formatMoney(rentStats.totalReturnedToTenants, 'INR')}
+                    </p>
+                    <p className="mt-1 text-[11px] text-[#9C9992] font-mono">
+                      {payoutAccounts.length} verified UPI / Bank rails active
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={onOpenRent}
+                    className="w-full py-2 px-3 text-xs font-medium text-[#070708] bg-[#D6B26E] hover:bg-[#E5C585] rounded-[8px] flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <span>Open Rent &amp; Payouts</span>
                     <ArrowUpRight className="w-3.5 h-3.5" />
                   </button>
                 </>

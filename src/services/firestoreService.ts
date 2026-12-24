@@ -17,6 +17,7 @@ import type {
   AgentRun,
   AnnexureLink,
   AuditLog,
+  BankAccountType,
   Comment,
   DepositCustodyType,
   DepositDeductionCategory,
@@ -29,8 +30,14 @@ import type {
   InspectionType,
   InsuranceClaimCase,
   InsurancePerilType,
+  PayoutAccount,
+  PayoutPreferredRail,
   Property,
   PropertyType,
+  RentPaymentRail,
+  RentTransaction,
+  RentTransactionCategory,
+  RentTransactionDirection,
   Room,
   RoomType,
   SecurityDepositLedger,
@@ -38,7 +45,7 @@ import type {
   UserRole,
   VisualFinding,
 } from '../types/domain';
-import { ROOM_CHECKLIST_TEMPLATES } from '../types/domain';
+import { maskBankAccountNumber, ROOM_CHECKLIST_TEMPLATES } from '../types/domain';
 import type { OrchestrationResponse } from '../../server/orchestration/types';
 import { seedDemoEvidenceAssets } from './apiClient';
 
@@ -130,6 +137,8 @@ export interface WorkspaceData {
   deposits: SecurityDepositLedger[];
   annexureLinks: AnnexureLink[];
   insuranceClaims: InsuranceClaimCase[];
+  payoutAccounts: PayoutAccount[];
+  rentTransactions: RentTransaction[];
   auditLogs: AuditLog[];
   invitedProperties: Property[];
 }
@@ -181,6 +190,8 @@ export async function loadWorkspaceData(uid: string, email: string): Promise<Wor
     deposits,
     annexureLinks,
     insuranceClaims,
+    payoutAccounts,
+    rentTransactions,
     auditLogs,
     invitedProperties,
   ] = await Promise.all([
@@ -198,6 +209,8 @@ export async function loadWorkspaceData(uid: string, email: string): Promise<Wor
     fetchScoped<SecurityDepositLedger>('security_deposits', 60),
     fetchScoped<AnnexureLink>('annexure_links', 80),
     fetchScoped<InsuranceClaimCase>('insurance_claims', 60),
+    fetchScoped<PayoutAccount>('payout_accounts', 80),
+    fetchScoped<RentTransaction>('rent_transactions', 120),
     fetchScoped<AuditLog>('audit_logs', 150),
     fetchInvitedProperties(),
   ]);
@@ -217,6 +230,8 @@ export async function loadWorkspaceData(uid: string, email: string): Promise<Wor
     deposits,
     annexureLinks,
     insuranceClaims,
+    payoutAccounts,
+    rentTransactions,
     auditLogs,
     invitedProperties,
   };
@@ -1275,6 +1290,186 @@ export async function updateInsuranceClaimFirestore(
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `insurance_claims/${claimId}`);
+  }
+}
+
+// ------------------------------------------------------------------
+// Production Payout Accounts (UPI ID & Masked Bank Account) & Rent Ledger
+// ------------------------------------------------------------------
+export async function upsertPayoutAccountFirestore(params: {
+  existingId?: string;
+  property: Property;
+  userId: string;
+  role: 'landlord' | 'tenant' | 'property_manager';
+  accountHolderName: string;
+  upiId?: string;
+  bankName?: string;
+  accountNumber?: string;
+  ifscCode?: string;
+  accountType?: BankAccountType;
+  preferredMethod: PayoutPreferredRail;
+}): Promise<PayoutAccount> {
+  const id = params.existingId || makeId('pay');
+  const masked = params.accountNumber ? maskBankAccountNumber(params.accountNumber) : null;
+  const cleanUpi = params.upiId?.trim() || undefined;
+  const cleanBank = params.bankName?.trim() || undefined;
+  const cleanIfsc = params.ifscCode?.trim().toUpperCase() || undefined;
+
+  try {
+    if (params.existingId) {
+      const updates = stripUndefined({
+        accountHolderName: params.accountHolderName.trim().slice(0, 120),
+        upiId: cleanUpi,
+        bankName: cleanBank,
+        accountNumberMasked: masked?.masked,
+        accountLast4: masked?.last4,
+        ifscCode: cleanIfsc,
+        accountType: masked ? params.accountType || 'savings' : undefined,
+        preferredMethod: params.preferredMethod,
+        verified: true,
+        participantIds: params.property.participantIds,
+        updatedAt: serverTimestamp(),
+      });
+      await updateDoc(doc(db, 'payout_accounts', id), updates);
+      return {
+        id,
+        userId: params.userId,
+        propertyId: params.property.id,
+        ownerId: params.property.ownerId,
+        participantIds: params.property.participantIds,
+        role: params.role,
+        accountHolderName: params.accountHolderName.trim().slice(0, 120),
+        upiId: cleanUpi,
+        bankName: cleanBank,
+        accountNumberMasked: masked?.masked,
+        accountLast4: masked?.last4,
+        ifscCode: cleanIfsc,
+        accountType: masked ? params.accountType || 'savings' : undefined,
+        preferredMethod: params.preferredMethod,
+        verified: true,
+      };
+    }
+
+    const payload = stripUndefined({
+      id,
+      userId: params.userId,
+      propertyId: params.property.id,
+      ownerId: params.property.ownerId,
+      participantIds: params.property.participantIds,
+      role: params.role,
+      accountHolderName: params.accountHolderName.trim().slice(0, 120),
+      upiId: cleanUpi,
+      bankName: cleanBank,
+      accountNumberMasked: masked?.masked,
+      accountLast4: masked?.last4,
+      ifscCode: cleanIfsc,
+      accountType: masked ? params.accountType || 'savings' : undefined,
+      preferredMethod: params.preferredMethod,
+      verified: true,
+      isDemo: false,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    await setDoc(doc(db, 'payout_accounts', id), payload);
+    await appendAuditLog({
+      property: params.property,
+      actorUid: params.userId,
+      action: 'PAYOUT_ACCOUNT_SAVED',
+      entityType: 'payout_account',
+      entityId: id,
+      summary: `Saved ${params.role} payout rail (${cleanUpi || masked?.masked || 'verified'}).`,
+    });
+    return payload as unknown as PayoutAccount;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `payout_accounts/${id}`);
+  }
+}
+
+export async function createRentTransactionFirestore(params: {
+  property: Property;
+  actorUid: string;
+  actorName: string;
+  direction: RentTransactionDirection;
+  category: RentTransactionCategory;
+  billingPeriod: string;
+  currency: 'INR' | 'USD' | 'GBP';
+  amountDue: number;
+  lateFee: number;
+  dueDate?: string;
+  paymentMethod?: RentPaymentRail;
+  targetUpiId?: string;
+  targetBankMasked?: string;
+  targetIfsc?: string;
+  utrReference?: string;
+  notes?: string;
+}): Promise<RentTransaction> {
+  const id = makeId('rent');
+  const nowIso = new Date().toISOString();
+  const isOwnerReturn = params.direction === 'owner_to_tenant';
+  const paidNow = isOwnerReturn || Boolean(params.utrReference);
+  const amountPaid = paidNow ? params.amountDue + params.lateFee : 0;
+  const payload = stripUndefined({
+    id,
+    propertyId: params.property.id,
+    ownerId: params.property.ownerId,
+    participantIds: params.property.participantIds,
+    direction: params.direction,
+    category: params.category,
+    billingPeriod: params.billingPeriod.trim().slice(0, 40),
+    payerUid: isOwnerReturn ? params.actorUid : params.property.tenantIds[0] || params.actorUid,
+    payerName: (isOwnerReturn
+      ? params.property.landlordName || params.actorName
+      : params.property.tenantName || params.actorName
+    ).slice(0, 120),
+    payeeUid: isOwnerReturn ? params.property.tenantIds[0] : params.property.ownerId,
+    payeeName: (isOwnerReturn
+      ? params.property.tenantName || 'Tenant'
+      : params.property.landlordName || 'Landlord'
+    ).slice(0, 120),
+    currency: params.currency,
+    amountDue: Math.max(0, Number(params.amountDue) || 0),
+    amountPaid,
+    lateFee: Math.max(0, Number(params.lateFee) || 0),
+    status: paidNow ? ('payment_submitted' as const) : ('due' as const),
+    paymentMethod: paidNow ? params.paymentMethod || 'upi' : undefined,
+    targetUpiId: params.targetUpiId,
+    targetBankMasked: params.targetBankMasked,
+    targetIfsc: params.targetIfsc,
+    utrReference: paidNow ? params.utrReference?.trim().slice(0, 120) : undefined,
+    dueDate: params.dueDate || undefined,
+    paidAt: paidNow ? nowIso : undefined,
+    notes: params.notes?.trim().slice(0, 1200) || undefined,
+    isDemo: false,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+  try {
+    await setDoc(doc(db, 'rent_transactions', id), payload);
+    await appendAuditLog({
+      property: params.property,
+      actorUid: params.actorUid,
+      action: isOwnerReturn ? 'OWNER_RETURN_RECORDED' : 'RENT_DEMAND_ISSUED',
+      entityType: 'rent_transaction',
+      entityId: id,
+      summary: `${isOwnerReturn ? 'Owner money return' : 'Rent entry'} (${params.billingPeriod}) for ${params.currency} ${params.amountDue}.`,
+    });
+    return payload as unknown as RentTransaction;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `rent_transactions/${id}`);
+  }
+}
+
+export async function updateRentTransactionFirestore(
+  txId: string,
+  updates: Record<string, unknown>,
+): Promise<void> {
+  try {
+    await updateDoc(doc(db, 'rent_transactions', txId), {
+      ...stripUndefined(updates),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `rent_transactions/${txId}`);
   }
 }
 

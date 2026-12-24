@@ -14,6 +14,8 @@ import {
 } from '../types/domain';
 import { acknowledgePublicAnnexure, fetchPublicAnnexure } from '../services/apiClient';
 import { formatMoney, formatTimestamp, humanizeLabel, shortHash } from '../utils/format';
+import { ProofSnapLogo } from '../components/brand/ProofSnapLogo';
+import { ThemeToggleButton } from '../components/ui/ThemeToggleButton';
 
 interface AnnexurePortalPageProps {
   token: string;
@@ -91,24 +93,25 @@ export const AnnexurePortalPage: React.FC<AnnexurePortalPageProps> = ({ token, o
   const depSum = deposit ? computeDepositSummary(deposit) : null;
 
   return (
-    <div className="min-h-screen bg-[#F8F7F4]">
-      {/* Minimal Top Bar */}
-      <header className="bg-white border-b border-[#E6E3DC] px-6 h-16 flex items-center justify-between gap-4">
+    <div className="ps-workspace-canvas min-h-screen bg-[#F6F4EF] dark:bg-[#050506] text-[#0E0E11] dark:text-[#F5F3EE] transition-colors duration-200">
+      {/* Minimal Top Bar with Animated Logo & Icon-Only Dark/Light Toggle */}
+      <header className="bg-white/95 dark:bg-[#0A0A0D]/95 backdrop-blur-md border-b border-[#E6E2D8] dark:border-white/10 px-6 h-16 flex items-center justify-between gap-4 sticky top-0 z-30">
         <div className="flex items-center gap-3 min-w-0">
-          <span className="text-base font-semibold text-[#0F1E36] font-[var(--font-display)] whitespace-nowrap">
-            ProofSnap Verification Annexure
-          </span>
+          <ProofSnapLogo size={26} showWordmark tone="auto" />
         </div>
-        <button
-          type="button"
-          onClick={onBackToApp}
-          className="px-3.5 py-1.5 text-xs font-medium text-[#42526E] border border-[#DCD8CE] rounded-lg hover:bg-[#F3F1EC] whitespace-nowrap cursor-pointer"
-        >
-          Open Full Workspace
-        </button>
+        <div className="flex items-center gap-3 shrink-0">
+          <button
+            type="button"
+            onClick={onBackToApp}
+            className="px-3.5 py-2 text-xs font-medium text-[#0E0E11] dark:text-[#F5F3EE] bg-white dark:bg-[#141419] border border-[#DCD7CC] dark:border-white/15 rounded-[9px] hover:bg-[#F0EDE5] dark:hover:bg-[#1E1E26] whitespace-nowrap cursor-pointer"
+          >
+            Open Full Workspace
+          </button>
+          <ThemeToggleButton />
+        </div>
       </header>
 
-      <main className="max-w-4xl mx-auto px-4 py-8 space-y-6">
+      <main className="ps-workspace-main ps-page-enter max-w-4xl mx-auto px-4 py-8 space-y-6">
         {/* Demo / Disclosure Banner */}
         <div className="px-4 py-3 rounded-xl bg-[#FFFBEB] border border-[#FDE68A] text-xs text-[#92400E] leading-relaxed">
           {payload.disclosure}

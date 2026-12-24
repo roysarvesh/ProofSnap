@@ -57,6 +57,8 @@ import {
 import type { CaptureMethod, InspectionImage } from '../../src/types/domain';
 import { registerWedgeBRoutes } from './wedgeBRoutes';
 import { registerWedgeDRoutes } from './wedgeDRoutes';
+import { registerRentPayoutRoutes } from './rentPayoutRoutes';
+import { registerPaymentGatewayRoutes } from './paymentGatewayRoutes';
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -1186,7 +1188,7 @@ export function createApiRouter(): express.Router {
         },
         {
           key: 'living_after',
-          asset: 'demo_living_after_1797846256207.jpg',
+          asset: 'demo_living_after_aligned_1798102211257.jpg',
           inspectionId: moveOutInspectionId,
           surfaceTag: 'Walls & Flooring',
           viewpointLabel: 'Main Living Room — Wide Eye-Level',
@@ -1200,16 +1202,16 @@ export function createApiRouter(): express.Router {
         },
         {
           key: 'kitchen_after',
-          asset: 'demo_kitchen_after_1797846256078.jpg',
+          asset: 'demo_kitchen_after_aligned_1798102212936.jpg',
           inspectionId: moveOutInspectionId,
           surfaceTag: 'Ceiling, Sink & Cabinets',
           viewpointLabel: 'Kitchen Countertop & Ceiling — Wide',
         },
         {
           key: 'bedroom_before',
-          asset: 'demo_bedroom_before_1797846256196.jpg',
+          asset: 'demo_bedroom_before_aligned_1798102213463.jpg',
           inspectionId: moveInInspectionId,
-          surfaceTag: 'Walls, Carpet & Window',
+          surfaceTag: 'Walls, Flooring & Inventory',
           viewpointLabel: 'Master Bedroom — Entry Viewpoint',
         },
       ] as const;
@@ -1374,6 +1376,10 @@ export function createApiRouter(): express.Router {
   registerWedgeBRoutes(router);
   // Mount Wedge D Home Insurance Pre-Policy & FNOL Claim Verification routes
   registerWedgeDRoutes(router);
+  // Mount Monthly Rent Payments, Owner-to-Tenant Money Returns & UPI/Bank Payout Account routes
+  registerRentPayoutRoutes(router);
+  // Mount PCI-Safe Payment Gateway (UPI QR, Credit Card, Debit Card) routes
+  registerPaymentGatewayRoutes(router);
 
   return router;
 }

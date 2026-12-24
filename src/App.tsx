@@ -7,6 +7,7 @@ import {
   createInspectionRecord,
   createInsuranceClaimFirestore,
   createPropertyRecord,
+  createRentTransactionFirestore,
   createRoomRecord,
   createSecurityDepositFirestore,
   finalizeAndSealInspection,
@@ -22,8 +23,10 @@ import {
   signInspectionRecord,
   updateFindingReviewStatus,
   updateInsuranceClaimFirestore,
+  updateRentTransactionFirestore,
   updateSecurityDepositFirestore,
   updateUserProfile,
+  upsertPayoutAccountFirestore,
   type WorkspaceData,
 } from './services/firestoreService';
 import {
@@ -32,6 +35,7 @@ import {
   attemptDeleteEvidencePhoto,
   createAnnexureLink,
   createDemoDepositDemand,
+  createDemoRentTransaction,
   createDemoSession,
   createInsuranceClaim,
   fetchAuditChainVerification,
@@ -40,6 +44,7 @@ import {
   fetchServerHealth,
   generateDemoDisputePdf,
   generateInspectionPdf,
+  payDemoRentTransaction,
   postDemoComment,
   raiseDemoDispute,
   recordDemoDepositPayment,
@@ -54,12 +59,14 @@ import {
   reviewDemoFinding,
   revokeAnnexureLink,
   runSixSeatAnalysis,
+  saveDemoPayoutAccount,
   sealEvidenceManifest,
   setInMemoryDemoToken,
   toggleAdminDemoMode,
   uploadClaimFnolPhoto,
   uploadInspectionPhoto,
   verifyDemoDepositPayment,
+  verifyDemoRentTransaction,
   type ServerHealthStatus,
 } from './services/apiClient';
 import {
@@ -86,6 +93,7 @@ import { PropertiesPage } from './pages/PropertiesPage';
 import { InspectionWorkspacePage } from './pages/InspectionWorkspacePage';
 import { EvidenceTimelinePage } from './pages/EvidenceTimelinePage';
 import { DepositsPage } from './pages/DepositsPage';
+import { RentPayoutsPage } from './pages/RentPayoutsPage';
 import { InsuranceClaimsPage } from './pages/InsuranceClaimsPage';
 import { AnnexureApiPage } from './pages/AnnexureApiPage';
 import { AnnexurePortalPage } from './pages/AnnexurePortalPage';
@@ -111,6 +119,8 @@ const EMPTY_WORKSPACE: WorkspaceData = {
   deposits: [],
   annexureLinks: [],
   insuranceClaims: [],
+  payoutAccounts: [],
+  rentTransactions: [],
   auditLogs: [],
   invitedProperties: [],
 };
@@ -397,6 +407,7 @@ export function App() {
     overview: 'Overview',
     properties: 'Properties',
     inspections: 'Inspections',
+    rent: 'Rent & Payouts',
     deposits: 'Security Deposits',
     claims: 'Insurance Claims',
     timeline: 'Evidence Timeline',
@@ -480,6 +491,8 @@ export function App() {
               reports={workspace.reports}
               deposits={workspace.deposits}
               insuranceClaims={workspace.insuranceClaims}
+              rentTransactions={workspace.rentTransactions}
+              payoutAccounts={workspace.payoutAccounts}
               isDemoSession={isDemoSession}
               seedingDemo={seedingDemo}
               onLoadDemo={handleLoadDemo}
@@ -490,6 +503,7 @@ export function App() {
               }}
               onOpenInspection={openInspection}
               onOpenProperty={openProperty}
+              onOpenRent={() => setActiveNav('rent')}
               onOpenDeposits={() => setActiveNav('deposits')}
               onOpenClaims={() => setActiveNav('claims')}
               onOpenTimeline={() => setActiveNav('timeline')}
@@ -827,6 +841,130 @@ export function App() {
             />
           )}
 
+          {activeNav === 'rent' && (
+            <RentPayoutsPage
+              profile={profile}
+              properties={workspace.properties}
+              payoutAccounts={workspace.payoutAccounts}
+              rentTransactions={workspace.rentTransactions}
+              isDemoSession={isDemoSession}
+              onSavePayoutAccount={async (params) => {
+                if (isDemoSession) {
+                  await saveDemoPayoutAccount(params);
+                  await refreshDemoWorkspace();
+                } else if (firebaseUser) {
+                  const property = workspace.properties.find((p) => p.id === params.propertyId);
+                  if (!property) throw new Error('Property not found.');
+                  const existing = workspace.payoutAccounts.find(
+                    (a) => a.propertyId === property.id && a.userId === profile.uid,
+                  );
+                  const role =
+                    profile.role === 'tenant'
+                      ? 'tenant'
+                      : profile.role === 'property_manager'
+                        ? 'property_manager'
+                        : 'landlord';
+                  await upsertPayoutAccountFirestore({
+                    existingId: existing?.id,
+                    property,
+                    userId: profile.uid,
+                    role,
+                    ...params,
+                  });
+                  await refreshWorkspace(firebaseUser);
+                }
+              }}
+              onCreateTransaction={async (params) => {
+                if (isDemoSession) {
+                  await createDemoRentTransaction(params);
+                  await refreshDemoWorkspace();
+                } else if (firebaseUser) {
+                  const property = workspace.properties.find((p) => p.id === params.propertyId);
+                  if (!property) throw new Error('Property not found.');
+                  const counterpartyAccount = workspace.payoutAccounts.find((a) =>
+                    params.direction === 'owner_to_tenant'
+                      ? a.propertyId === property.id && a.role === 'tenant'
+                      : a.propertyId === property.id &&
+                        (a.role === 'landlord' || a.role === 'property_manager'),
+                  );
+                  await createRentTransactionFirestore({
+                    property,
+                    actorUid: profile.uid,
+                    actorName: profile.displayName,
+                    ...params,
+                    lateFee: params.lateFee ?? 0,
+                    targetUpiId: counterpartyAccount?.upiId,
+                    targetBankMasked: counterpartyAccount?.accountNumberMasked,
+                    targetIfsc: counterpartyAccount?.ifscCode,
+                  });
+                  await refreshWorkspace(firebaseUser);
+                }
+              }}
+              onPayRent={async (txId, params) => {
+                if (isDemoSession) {
+                  await payDemoRentTransaction(txId, params);
+                  await refreshDemoWorkspace();
+                } else if (firebaseUser) {
+                  const nowIso = new Date().toISOString();
+                  const isOwner =
+                    profile.role === 'landlord' ||
+                    profile.role === 'property_manager' ||
+                    profile.role === 'admin';
+                  await updateRentTransactionFirestore(txId, {
+                    amountPaid: params.amountPaid,
+                    paymentMethod: params.paymentMethod,
+                    utrReference: params.utrReference.trim(),
+                    paidAt: nowIso,
+                    status: isOwner ? 'verified' : 'payment_submitted',
+                    verifiedByUid: isOwner ? profile.uid : undefined,
+                    verifiedByName: isOwner ? profile.displayName : undefined,
+                    verifiedAt: isOwner ? nowIso : undefined,
+                    notes: params.notes?.trim() || undefined,
+                  });
+                  await refreshWorkspace(firebaseUser);
+                }
+              }}
+              onVerifyTransaction={async (txId) => {
+                if (isDemoSession) {
+                  await verifyDemoRentTransaction(txId);
+                  await refreshDemoWorkspace();
+                } else if (firebaseUser) {
+                  const existing = workspace.rentTransactions.find((t) => t.id === txId);
+                  if (!existing) throw new Error('Transaction not found.');
+                  const nowIso = new Date().toISOString();
+                  await updateRentTransactionFirestore(txId, {
+                    status: existing.direction === 'owner_to_tenant' ? 'returned' : 'verified',
+                    verifiedByUid: profile.uid,
+                    verifiedByName: profile.displayName,
+                    verifiedAt: nowIso,
+                  });
+                  await refreshWorkspace(firebaseUser);
+                }
+              }}
+              onGatewayPaymentComplete={async (tx, receipt) => {
+                if (isDemoSession) {
+                  await refreshDemoWorkspace();
+                } else if (firebaseUser) {
+                  await updateRentTransactionFirestore(tx.id, {
+                    amountPaid: tx.amountDue + tx.lateFee,
+                    paymentMethod: receipt.paymentMethod,
+                    utrReference: receipt.gatewayRef,
+                    gatewaySessionId: receipt.gatewaySessionId,
+                    cardBrand: receipt.cardBrand,
+                    cardLast4: receipt.cardLast4,
+                    receiptHash: receipt.receiptHash,
+                    paidAt: receipt.settledAt,
+                    status: 'verified',
+                    verifiedByUid: 'proofsnap-gateway',
+                    verifiedByName: `ProofSnap Gateway (${receipt.methodLabel})`,
+                    verifiedAt: receipt.settledAt,
+                  });
+                  await refreshWorkspace(firebaseUser);
+                }
+              }}
+            />
+          )}
+
           {activeNav === 'deposits' && (
             <DepositsPage
               profile={profile}
@@ -1025,6 +1163,33 @@ export function App() {
                   await refreshWorkspace(firebaseUser);
                 }
                 return link;
+              }}
+              onGatewayPaymentComplete={async (deposit, receipt) => {
+                if (isDemoSession) {
+                  await refreshDemoWorkspace();
+                } else if (firebaseUser) {
+                  const balance = Math.max(1, deposit.demandedAmount - deposit.paidAmount);
+                  const updated: SecurityDepositLedger = {
+                    ...deposit,
+                    paidAmount: Math.min(deposit.demandedAmount * 2, deposit.paidAmount + balance),
+                    paymentMethod: receipt.methodLabel.slice(0, 60),
+                    paymentReference: receipt.gatewayRef,
+                    paidAt: receipt.settledAt,
+                    paymentVerifiedByLandlord: true,
+                    paymentVerifiedAt: receipt.settledAt,
+                  };
+                  updated.status = deriveDepositStatusClient(updated);
+                  await updateSecurityDepositFirestore(deposit.id, {
+                    paidAmount: updated.paidAmount,
+                    paymentMethod: updated.paymentMethod,
+                    paymentReference: updated.paymentReference,
+                    paidAt: updated.paidAt,
+                    paymentVerifiedByLandlord: true,
+                    paymentVerifiedAt: receipt.settledAt,
+                    status: updated.status,
+                  });
+                  await refreshWorkspace(firebaseUser);
+                }
               }}
               onOpenInspection={openInspection}
             />

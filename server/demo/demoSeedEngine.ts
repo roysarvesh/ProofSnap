@@ -14,7 +14,9 @@ import type {
   InspectionImage,
   InspectionReport,
   InsuranceClaimCase,
+  PayoutAccount,
   Property,
+  RentTransaction,
   Room,
   SecurityDepositLedger,
   VisualFinding,
@@ -39,6 +41,10 @@ import {
   signAnnexureToken,
 } from '../annexure/annexureStore';
 import { buildSeededDemoInsuranceClaims } from '../insurance/insuranceEngine';
+import {
+  buildSeededDemoPayoutAccounts,
+  buildSeededDemoRentTransactions,
+} from '../rent/rentPayoutStore';
 import { DEMO_ACCOUNTS } from './demoSession';
 
 export const DEMO_DATA_DIR = path.resolve(process.cwd(), 'demo_data');
@@ -62,6 +68,8 @@ export interface DemoStoreState {
   deposits: SecurityDepositLedger[];
   annexureLinks: AnnexureLink[];
   insuranceClaims: InsuranceClaimCase[];
+  payoutAccounts: PayoutAccount[];
+  rentTransactions: RentTransaction[];
   auditLogs: AuditLog[];
   auditVerification: AuditChainVerification;
   expectedResults: Record<string, unknown>;
@@ -209,12 +217,13 @@ export async function seedCompleteDemoDataset(): Promise<DemoStoreState> {
   const arjun = DEMO_ACCOUNTS[2]; // Arjun Verma
   const priya = DEMO_ACCOUNTS[3]; // Priya Kapoor
 
-  // Load base high-resolution generated apartment images
+  // Load base high-resolution pixel-aligned apartment image pairs
   const rawLivingClean = readDemoAssetFile('demo_living_before_1797846253877.jpg');
-  const rawLivingCrack = readDemoAssetFile('demo_living_after_1797846256207.jpg');
+  const rawLivingCrack = readDemoAssetFile('demo_living_after_aligned_1798102211257.jpg');
   const rawKitchenClean = readDemoAssetFile('demo_kitchen_before_1797846254390.jpg');
-  const rawKitchenStain = readDemoAssetFile('demo_kitchen_after_1797846256078.jpg');
-  const rawBedroomClean = readDemoAssetFile('demo_bedroom_before_1797846256196.jpg');
+  const rawKitchenStain = readDemoAssetFile('demo_kitchen_after_aligned_1798102212936.jpg');
+  const rawBedroomClean = readDemoAssetFile('demo_bedroom_before_aligned_1798102213463.jpg');
+  const rawBathroomClean = readDemoAssetFile('demo_bathroom_before_aligned_1798102213909.jpg');
   const rawBathroomLeak = readDemoAssetFile('demo_bathroom_leakage_1797848957531.jpg');
   const rawBedroomDamaged = readDemoAssetFile('demo_bedroom_damaged_floor_1797848957912.jpg');
   const rawKitchenCabinet = readDemoAssetFile('demo_kitchen_damaged_cabinet_1797848959165.jpg');
@@ -228,6 +237,7 @@ export async function seedCompleteDemoDataset(): Promise<DemoStoreState> {
   const rgbaKitchenStain = decodeImageBuffer(rawKitchenStain, 'image/jpeg');
   const rgbaBedroomClean = decodeImageBuffer(rawBedroomClean, 'image/jpeg');
   const rgbaBedroomDamaged = decodeImageBuffer(rawBedroomDamaged, 'image/jpeg');
+  const rgbaBathroomClean = decodeImageBuffer(rawBathroomClean, 'image/jpeg');
   const rgbaBathroomLeak = decodeImageBuffer(rawBathroomLeak, 'image/jpeg');
   const rgbaKitchenCabinet = decodeImageBuffer(rawKitchenCabinet, 'image/jpeg');
   const rgbaBrokenWindow = decodeImageBuffer(rawBrokenWindow, 'image/jpeg');
@@ -296,7 +306,7 @@ export async function seedCompleteDemoDataset(): Promise<DemoStoreState> {
     model: 'Galaxy S24',
     dateTimeOriginal: '2026:11:15 12:15:30',
   });
-  const bufBathroomClean = injectJpegMetadataSegments(encodeJpeg(transformBrightness(rgbaBathroomLeak, 6), 90), {
+  const bufBathroomClean = injectJpegMetadataSegments(rawBathroomClean, {
     make: 'Apple',
     model: 'iPhone 14',
     dateTimeOriginal: '2026:09:15 11:00:00',
@@ -1120,6 +1130,7 @@ export async function seedCompleteDemoDataset(): Promise<DemoStoreState> {
   const cvLivingStain = compareRoomPhotographs(rgbaLivingClean, decodeImageBuffer(bufLivingWaterStain, 'image/jpeg'));
   const cvLivingDimLight = compareRoomPhotographs(rgbaLivingClean, decodeImageBuffer(bufLivingDimLight, 'image/jpeg'));
   const cvBedroomFloor = compareRoomPhotographs(rgbaBedroomClean, rgbaBedroomDamaged);
+  const cvBathroomLeak = compareRoomPhotographs(rgbaBathroomClean, rgbaBathroomLeak);
 
   const heatLivingPeriodic = makeHeatmap('heat_living_periodic.png', cvLivingPeriodic.heatmapPng);
   const heatLivingMoveOut = makeHeatmap('heat_living_moveout_crack.png', cvLivingMoveOut.heatmapPng);
@@ -1127,6 +1138,7 @@ export async function seedCompleteDemoDataset(): Promise<DemoStoreState> {
   const heatLivingStain = makeHeatmap('heat_living_water_stain.png', cvLivingStain.heatmapPng);
   const heatLivingDim = makeHeatmap('heat_living_dim_lighting.png', cvLivingDimLight.heatmapPng);
   const heatBedroomFloor = makeHeatmap('heat_bedroom_damaged_floor.png', cvBedroomFloor.heatmapPng);
+  const heatBathroomLeak = makeHeatmap('heat_bathroom_leakage.png', cvBathroomLeak.heatmapPng);
 
   const findings: VisualFinding[] = [
     {
@@ -1238,16 +1250,19 @@ export async function seedCompleteDemoDataset(): Promise<DemoStoreState> {
       participantIds: propById.get('PROP-002')!.participantIds,
       baselineImageId: img016.id,
       currentImageId: img008.id,
+      heatmapUrl: heatBathroomLeak,
       classification: 'NEW_DAMAGE',
       surface: 'Master Bathroom Ceiling & Tile Seam',
       observation:
-        'Visible damp water leakage stain extends along the upper bathroom wall-to-ceiling seam above the shower partition in IMG-008. Plumbing inspection recommended.',
+        'Visible damp water leakage stain extends along the upper bathroom wall-to-ceiling seam above the shower partition in IMG-008 compared to the clean move-in baseline IMG-016. Plumbing inspection recommended.',
       confidence: 0.91,
-      ssimScore: 0.912,
-      alignmentStatus: 'aligned',
-      regions: [{ x: 0.16, y: 0.06, w: 0.52, h: 0.28, intensity: 0.78, label: 'Upper corner dampness' }],
+      ssimScore: cvBathroomLeak.ssimScore,
+      alignmentStatus: cvBathroomLeak.alignmentStatus,
+      regions: cvBathroomLeak.regions.length > 0
+        ? cvBathroomLeak.regions
+        : [{ x: 0.16, y: 0.06, w: 0.52, h: 0.28, intensity: 0.78, label: 'Upper corner dampness' }],
       auditStatus: 'pass',
-      auditNotes: 'Documented for maintenance coordination.',
+      auditNotes: 'Verified against clean move-in baseline IMG-016 and current leakage IMG-008.',
       reviewStatus: 'accepted',
       reviewedBy: lld.uid,
       createdAt: '2026-11-10T10:52:00+05:30',
@@ -1645,6 +1660,8 @@ export async function seedCompleteDemoDataset(): Promise<DemoStoreState> {
     images,
     demoImagesDir: DEMO_IMAGES_DIR,
   });
+  const payoutAccounts = buildSeededDemoPayoutAccounts(properties);
+  const rentTransactions = buildSeededDemoRentTransactions(properties);
 
   writeJson('users.json', DEMO_ACCOUNTS);
   writeJson('properties.json', properties);
@@ -1661,6 +1678,8 @@ export async function seedCompleteDemoDataset(): Promise<DemoStoreState> {
   writeJson('deposits.json', deposits);
   writeJson('annexure_links.json', annexureLinks);
   writeJson('insurance_claims.json', insuranceClaims);
+  writeJson('payout_accounts.json', payoutAccounts);
+  writeJson('rent_transactions.json', rentTransactions);
   writeJson('audit_chain.json', auditLogs);
   writeJson('expected_results.json', expectedResults);
 
@@ -1680,6 +1699,8 @@ export async function seedCompleteDemoDataset(): Promise<DemoStoreState> {
     deposits,
     annexureLinks,
     insuranceClaims,
+    payoutAccounts,
+    rentTransactions,
     auditLogs,
     auditVerification,
     expectedResults,
@@ -1716,10 +1737,12 @@ export async function ensureDemoDatasetLoaded(): Promise<DemoStoreState> {
   let deposits = readJsonFile<SecurityDepositLedger[]>('deposits.json', []);
   let annexureLinks = readJsonFile<AnnexureLink[]>('annexure_links.json', []);
   let insuranceClaims = readJsonFile<InsuranceClaimCase[]>('insurance_claims.json', []);
+  let payoutAccounts = readJsonFile<PayoutAccount[]>('payout_accounts.json', []);
+  let rentTransactions = readJsonFile<RentTransaction[]>('rent_transactions.json', []);
   const auditLogs = readJsonFile<AuditLog[]>('audit_chain.json', []);
   const expectedResults = readJsonFile<Record<string, unknown>>('expected_results.json', {});
 
-  // Auto-backfill deposits, annexure links & insurance claims for existing demo_data/ directories
+  // Auto-backfill deposits, annexure links, insurance claims & rent/payout records for existing demo_data/ directories
   let needsPersist = false;
   if (deposits.length === 0 && properties.length > 0) {
     deposits = buildSeededDemoDeposits().map((d) => {
@@ -1743,6 +1766,14 @@ export async function ensureDemoDatasetLoaded(): Promise<DemoStoreState> {
       images,
       demoImagesDir: DEMO_IMAGES_DIR,
     });
+    needsPersist = true;
+  }
+  if (payoutAccounts.length === 0 && properties.length > 0) {
+    payoutAccounts = buildSeededDemoPayoutAccounts(properties);
+    needsPersist = true;
+  }
+  if (rentTransactions.length === 0 && properties.length > 0) {
+    rentTransactions = buildSeededDemoRentTransactions(properties);
     needsPersist = true;
   }
 
@@ -1830,6 +1861,8 @@ export async function ensureDemoDatasetLoaded(): Promise<DemoStoreState> {
     deposits,
     annexureLinks,
     insuranceClaims,
+    payoutAccounts,
+    rentTransactions,
     auditLogs,
     auditVerification: verifyAuditChain(auditLogs),
     expectedResults,
@@ -1860,6 +1893,8 @@ export function persistDemoStore(state: DemoStoreState): void {
   writeJson('deposits.json', state.deposits);
   writeJson('annexure_links.json', state.annexureLinks);
   writeJson('insurance_claims.json', state.insuranceClaims);
+  writeJson('payout_accounts.json', state.payoutAccounts);
+  writeJson('rent_transactions.json', state.rentTransactions);
   writeJson('audit_chain.json', state.auditLogs);
 }
 
@@ -1891,6 +1926,8 @@ export function filterDemoWorkspaceForUser(state: DemoStoreState, uid: string) {
     deposits: state.deposits.filter((d) => propIds.has(d.propertyId)),
     annexureLinks: state.annexureLinks.filter((a) => propIds.has(a.propertyId)),
     insuranceClaims: state.insuranceClaims.filter((c) => propIds.has(c.propertyId)),
+    payoutAccounts: state.payoutAccounts.filter((p) => propIds.has(p.propertyId)),
+    rentTransactions: state.rentTransactions.filter((t) => propIds.has(t.propertyId)),
     auditLogs: state.auditLogs.filter((a) => propIds.has(a.propertyId)),
     auditVerification: state.auditVerification,
     invitedProperties: [] as Property[],

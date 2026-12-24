@@ -20,7 +20,7 @@ import type {
 } from '../../src/types/domain';
 import { computeDepositSummary } from '../../src/types/domain';
 
-function deriveDepositStatus(deposit: SecurityDepositLedger): SecurityDepositLedger['status'] {
+export function deriveDepositStatus(deposit: SecurityDepositLedger): SecurityDepositLedger['status'] {
   const summary = computeDepositSummary(deposit);
   if (deposit.paidAmount <= 0) return 'demand_issued';
   if (deposit.returnedAmount > 0) {

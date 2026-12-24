@@ -1,9 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { AlertCircle } from 'lucide-react';
+import { useTheme } from '../context/ThemeContext';
 import type { DemoAccountInfo, UserRole } from '../types/domain';
 import { humanizeLabel } from '../utils/format';
 import { EditorialHero } from './landing/EditorialHero';
-import { LandingHeader, type LandingTheme } from './landing/LandingHeader';
+import { LandingHeader } from './landing/LandingHeader';
 import { ProductionSignInCard } from './landing/ProductionSignInCard';
 import { VerificationSeal } from './landing/VerificationSeal';
 
@@ -15,19 +16,6 @@ interface AuthScreenProps {
   onDemoLogin: (uid: string) => Promise<void>;
 }
 
-const THEME_STORAGE_KEY = 'proofsnap_landing_theme';
-
-function getInitialLandingTheme(): LandingTheme {
-  if (typeof window === 'undefined') return 'dark';
-  try {
-    const saved = window.localStorage.getItem(THEME_STORAGE_KEY);
-    if (saved === 'light' || saved === 'dark') return saved;
-  } catch {
-    // Ignore restricted storage contexts
-  }
-  return 'dark';
-}
-
 export const AuthScreen: React.FC<AuthScreenProps> = ({
   preferredRole,
   onPreferredRoleChange,
@@ -35,21 +23,9 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   demoAccounts,
   onDemoLogin,
 }) => {
-  const [theme, setTheme] = useState<LandingTheme>(getInitialLandingTheme);
+  const { theme } = useTheme();
   const [launchingAccount, setLaunchingAccount] = useState<DemoAccountInfo | null>(null);
   const [launchError, setLaunchError] = useState<string | null>(null);
-
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(THEME_STORAGE_KEY, theme);
-    } catch {
-      // Ignore restricted storage contexts
-    }
-  }, [theme]);
-
-  const toggleTheme = () => {
-    setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
-  };
 
   const handleJumpToSignIn = () => {
     const el = document.getElementById('production-signin');
@@ -85,27 +61,26 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     <div
       id="top"
       data-landing-theme={theme}
-      className="min-h-screen flex flex-col transition-colors duration-200"
+      className="min-h-screen flex flex-col transition-colors duration-200 overflow-x-hidden"
       style={{
         backgroundColor: 'var(--lp-canvas)',
         color: 'var(--lp-ink)',
       }}
     >
-      {/* Minimal Luxury Header — Animated ProofSnap Logo + Theme Switch */}
-      <LandingHeader
-        theme={theme}
-        onToggleTheme={toggleTheme}
-        onJumpToSignIn={handleJumpToSignIn}
-      />
+      {/* Minimal Header — Animated ProofSnap Logo + Icon-Only Dark/Light Button */}
+      <LandingHeader onJumpToSignIn={handleJumpToSignIn} />
 
-      {/* Focused 7 / 5 Split: Editorial Animated Hero + Production Sign-In */}
-      <main className="flex-1 w-full max-w-[1360px] mx-auto px-5 sm:px-8 lg:px-12 py-10 sm:py-12 lg:py-16 flex items-center">
-        <div className="w-full grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-14 items-center">
+      {/* Balanced 7 / 5 Split: Cinematic Stage + Animated Workflow (Left) & Sign-In Rail (Right) */}
+      <main className="flex-1 w-full max-w-[1380px] mx-auto px-5 sm:px-8 lg:px-12 py-8 sm:py-10 lg:py-12">
+        <div className="w-full grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-start">
           <div className="lg:col-span-7">
             <EditorialHero />
           </div>
 
-          <aside aria-label="Account sign in" className="lg:col-span-5 space-y-4">
+          <aside
+            aria-label="Account sign in"
+            className="lg:col-span-5 lg:sticky lg:top-24 space-y-4"
+          >
             <ProductionSignInCard
               preferredRole={preferredRole}
               onPreferredRoleChange={onPreferredRoleChange}
@@ -135,14 +110,14 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
 
       {/* Quiet Archival Footer */}
       <footer
-        className="w-full border-t"
+        className="w-full border-t mt-6"
         style={{
           borderColor: 'var(--lp-border)',
           backgroundColor: 'var(--lp-canvas)',
         }}
       >
         <div
-          className="max-w-[1360px] mx-auto px-5 sm:px-8 lg:px-12 py-5 flex flex-wrap items-center justify-between gap-4 text-xs"
+          className="max-w-[1380px] mx-auto px-5 sm:px-8 lg:px-12 py-5 flex flex-wrap items-center justify-between gap-4 text-xs"
           style={{ color: 'var(--lp-ink-muted)' }}
         >
           <span>ProofSnap 2.0 · Neutral Property Evidence Ledger</span>
