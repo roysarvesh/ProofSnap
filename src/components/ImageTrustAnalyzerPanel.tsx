@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { ShieldCheck, ShieldAlert, Upload, Info } from 'lucide-react';
+import { ChevronDown, ChevronUp, ShieldCheck, ShieldAlert, Upload, Info } from 'lucide-react';
 import {
   TRUST_CATEGORY_META,
   type CaptureMethod,
@@ -14,6 +14,7 @@ export const TrustAssessmentDetails: React.FC<{
   captureMethod?: CaptureMethod;
   compact?: boolean;
 }> = ({ assessment, captureMethod, compact = false }) => {
+  const [showTechnicalProof, setShowTechnicalProof] = useState(!compact);
   const meta = TRUST_CATEGORY_META[assessment.category];
   const toneText =
     meta.tone === 'emerald'
@@ -23,176 +24,257 @@ export const TrustAssessmentDetails: React.FC<{
         : meta.tone === 'crimson'
           ? 'text-[#B91C1C]'
           : 'text-[#42526E]';
+  const toneBox =
+    meta.tone === 'emerald'
+      ? 'bg-[#ECFDF5] border-[#A7F3D0]'
+      : meta.tone === 'amber'
+        ? 'bg-[#FFFBEB] border-[#FDE68A]'
+        : meta.tone === 'crimson'
+          ? 'bg-[#FEF2F2] border-[#FECACA]'
+          : 'bg-[#F8F7F4] border-[#E6E3DC]';
+
+  const isWarning =
+    assessment.category === 'MANUAL_REVIEW_REQUIRED' ||
+    assessment.category === 'INDICATORS_DETECTED';
 
   return (
     <div className="space-y-4 text-xs">
-      {/* Category Header (Zero-Pill, No Fabricated Authenticity %) */}
-      <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[#EFECE6] pb-3">
-        <div>
-          <p className={`text-sm font-semibold ${toneText}`}>{meta.label}</p>
-          <p className="mt-1 text-[#42526E] leading-relaxed">{assessment.summary}</p>
-        </div>
-        <div className="text-right font-mono text-[11px] text-[#6B778C] tabular-nums shrink-0">
-          <p>Review: {humanizeLabel(assessment.reviewStatus)}</p>
-          <p>Analyzed: {formatTimestamp(assessment.analyzedAt)}</p>
-        </div>
-      </div>
-
-      {/* Separated Timestamps Table */}
-      <div className="grid sm:grid-cols-2 gap-3 bg-[#F8F7F4] border border-[#E6E3DC] rounded-lg p-3.5">
-        <div>
-          <p className="font-medium text-[#0F1E36]">Timestamp Provenance Separation</p>
-          <dl className="mt-2 space-y-1 text-[11px] font-mono tabular-nums">
-            <div className="flex justify-between gap-2">
-              <dt className="text-[#6B778C] font-sans">Capture Method</dt>
-              <dd className="text-[#0F1E36]">
-                {captureMethod === 'in_app_camera' ? 'In-App Camera Capture' : 'Imported Photograph'}
-              </dd>
-            </div>
-            <div className="flex justify-between gap-2">
-              <dt className="text-[#6B778C] font-sans">Server Upload Time</dt>
-              <dd className="text-[#0F6B48] font-medium">
-                {formatTimestamp(assessment.timestamps.serverUploadTime)}
-              </dd>
-            </div>
-            <div className="flex justify-between gap-2">
-              <dt className="text-[#6B778C] font-sans">Claimed EXIF Time</dt>
-              <dd className="text-[#42526E]">
-                {assessment.timestamps.claimedCaptureTime
-                  ? `${assessment.timestamps.claimedCaptureTime} (Unverified)`
-                  : 'Not present'}
-              </dd>
-            </div>
-            <div className="flex justify-between gap-2">
-              <dt className="text-[#6B778C] font-sans">Device-Provided Time</dt>
-              <dd className="text-[#42526E]">
-                {assessment.timestamps.deviceProvidedTime
-                  ? formatTimestamp(assessment.timestamps.deviceProvidedTime)
-                  : 'Not provided'}
-              </dd>
-            </div>
-            <div className="flex justify-between gap-2">
-              <dt className="text-[#6B778C] font-sans">Verified Provenance Time</dt>
-              <dd className="text-[#0F1E36]">
-                {assessment.timestamps.verifiedProvenanceTime
-                  ? formatTimestamp(assessment.timestamps.verifiedProvenanceTime)
-                  : 'None validated'}
-              </dd>
-            </div>
-          </dl>
-          {assessment.timestamps.conflictWarning && (
-            <p className="mt-2 text-[11px] text-[#991B1B] bg-[#FEF2F2] border border-[#FECACA] rounded-md px-2.5 py-1.5">
-              {assessment.timestamps.conflictWarning}
-            </p>
-          )}
-        </div>
-
-        {/* File Integrity & EXIF Metadata */}
-        <div>
-          <p className="font-medium text-[#0F1E36]">File Metadata & SHA-256 Integrity</p>
-          <dl className="mt-2 space-y-1 text-[11px] font-mono tabular-nums">
-            <div className="flex justify-between gap-2">
-              <dt className="text-[#6B778C] font-sans">SHA-256</dt>
-              <dd className="text-[#0F1E36]">{shortHash(assessment.integrity.sha256)}</dd>
-            </div>
-            <div className="flex justify-between gap-2">
-              <dt className="text-[#6B778C] font-sans">Dimensions / Size</dt>
-              <dd className="text-[#42526E]">
-                {assessment.metadata.width}×{assessment.metadata.height} ·{' '}
-                {formatBytes(assessment.integrity.fileSizeBytes)}
-              </dd>
-            </div>
-            <div className="flex justify-between gap-2">
-              <dt className="text-[#6B778C] font-sans">Camera EXIF</dt>
-              <dd className="text-[#42526E] truncate max-w-[190px]">
-                {assessment.metadata.cameraMake || assessment.metadata.cameraModel
-                  ? `${assessment.metadata.cameraMake || ''} ${assessment.metadata.cameraModel || ''}`.trim()
-                  : 'No EXIF camera tag'}
-              </dd>
-            </div>
-            <div className="flex justify-between gap-2">
-              <dt className="text-[#6B778C] font-sans">Software Tag</dt>
-              <dd className="text-[#42526E] truncate max-w-[190px]">
-                {assessment.metadata.software || 'None recorded'}
-              </dd>
-            </div>
-            <div className="flex justify-between gap-2">
-              <dt className="text-[#6B778C] font-sans">GPS Policy</dt>
-              <dd className="text-[#42526E]">{humanizeLabel(assessment.metadata.gpsStatus)}</dd>
-            </div>
-          </dl>
-        </div>
-      </div>
-
-      {/* Indicators Grid */}
-      {!compact && (
-        <div className="grid sm:grid-cols-2 gap-4">
-          <div className="border border-[#E6E3DC] rounded-lg p-3.5 space-y-1.5">
-            <p className="font-semibold text-[#0F1E36]">AI-Generation & Provenance Indicators</p>
-            <p className="text-[#526071] font-mono text-[11px]">
-              C2PA Credentials:{' '}
-              {assessment.aiGenerationIndicators.c2paPresent
-                ? assessment.aiGenerationIndicators.c2paVerified
-                  ? 'Present & Structurally Verified'
-                  : 'Present (Unverified)'
-                : 'Not detected'}
-            </p>
-            {assessment.aiGenerationIndicators.c2paClaimGenerator && (
-              <p className="text-[#526071] text-[11px]">
-                Claim Generator: {assessment.aiGenerationIndicators.c2paClaimGenerator}
-              </p>
+      {/* Plain-English Verdict First */}
+      <div className={`rounded-xl border p-4 space-y-2 ${toneBox}`}>
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div className="flex items-start gap-2.5 min-w-0">
+            {isWarning ? (
+              <ShieldAlert className={`w-4 h-4 mt-0.5 shrink-0 ${toneText}`} />
+            ) : (
+              <ShieldCheck className={`w-4 h-4 mt-0.5 shrink-0 ${toneText}`} />
             )}
-            <p className="text-[#526071] text-[11px]">
-              Generator Signatures:{' '}
-              {assessment.aiGenerationIndicators.generatorMetadataSignatures.length > 0
-                ? assessment.aiGenerationIndicators.generatorMetadataSignatures.join(', ')
-                : 'None detected'}
-            </p>
+            <div className="min-w-0">
+              <p className={`text-sm font-semibold ${toneText}`}>{meta.plainTitle}</p>
+              <p className="mt-1 text-[#2E3A4B] leading-relaxed">{meta.plainSummary}</p>
+            </div>
+          </div>
+          <div className="text-right font-mono text-[11px] text-[#6B778C] tabular-nums shrink-0">
+            <p>{captureMethod === 'in_app_camera' ? 'Live Camera' : 'Imported Photo'}</p>
+            <p>{formatTimestamp(assessment.analyzedAt)}</p>
+          </div>
+        </div>
+
+        <div className="pt-2 border-t border-black/10 flex flex-wrap items-center justify-between gap-2">
+          <span className="text-[11px] text-[#526071]">
+            Status: <strong className="text-[#0F1E36]">{humanizeLabel(assessment.reviewStatus)}</strong> ·{' '}
+            SHA-256 <span className="font-mono">{shortHash(assessment.integrity.sha256)}</span>
+          </span>
+          <button
+            type="button"
+            onClick={() => setShowTechnicalProof((v) => !v)}
+            className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#0F1E36] hover:underline cursor-pointer"
+          >
+            <span>
+              {showTechnicalProof
+                ? 'Hide Technical Proof'
+                : 'Inspect Technical Proof (SHA-256 · C2PA · ELA · EXIF)'}
+            </span>
+            {showTechnicalProof ? (
+              <ChevronUp className="w-3.5 h-3.5" />
+            ) : (
+              <ChevronDown className="w-3.5 h-3.5" />
+            )}
+          </button>
+        </div>
+      </div>
+
+      {showTechnicalProof && (
+        <div className="space-y-4">
+          <p className="text-[11px] text-[#526071] leading-relaxed px-1">
+            <strong className="text-[#0F1E36]">Forensic Classification ({meta.label}):</strong>{' '}
+            {assessment.summary}
+          </p>
+
+          {/* Separated Timestamps Table */}
+          <div className="grid sm:grid-cols-2 gap-3 bg-[#F8F7F4] border border-[#E6E3DC] rounded-lg p-3.5">
+            <div>
+              <p className="font-medium text-[#0F1E36]">Timestamp Provenance Separation</p>
+              <dl className="mt-2 space-y-1 text-[11px] font-mono tabular-nums">
+                <div className="flex justify-between gap-2">
+                  <dt className="text-[#6B778C] font-sans">Capture Method</dt>
+                  <dd className="text-[#0F1E36]">
+                    {captureMethod === 'in_app_camera' ? 'In-App Camera Capture' : 'Imported Photograph'}
+                  </dd>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <dt className="text-[#6B778C] font-sans">Server Upload Time</dt>
+                  <dd className="text-[#0F6B48] font-medium">
+                    {formatTimestamp(assessment.timestamps.serverUploadTime)}
+                  </dd>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <dt className="text-[#6B778C] font-sans">Claimed EXIF Time</dt>
+                  <dd className="text-[#42526E]">
+                    {assessment.timestamps.claimedCaptureTime
+                      ? `${assessment.timestamps.claimedCaptureTime} (Unverified)`
+                      : 'Not present'}
+                  </dd>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <dt className="text-[#6B778C] font-sans">Device-Provided Time</dt>
+                  <dd className="text-[#42526E]">
+                    {assessment.timestamps.deviceProvidedTime
+                      ? formatTimestamp(assessment.timestamps.deviceProvidedTime)
+                      : 'Not provided'}
+                  </dd>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <dt className="text-[#6B778C] font-sans">Verified Provenance Time</dt>
+                  <dd className="text-[#0F1E36]">
+                    {assessment.timestamps.verifiedProvenanceTime
+                      ? formatTimestamp(assessment.timestamps.verifiedProvenanceTime)
+                      : 'None validated'}
+                  </dd>
+                </div>
+              </dl>
+              {assessment.timestamps.conflictWarning && (
+                <p className="mt-2 text-[11px] text-[#991B1B] bg-[#FEF2F2] border border-[#FECACA] rounded-md px-2.5 py-1.5">
+                  {assessment.timestamps.conflictWarning}
+                </p>
+              )}
+            </div>
+
+            {/* File Integrity & EXIF Metadata */}
+            <div>
+              <p className="font-medium text-[#0F1E36]">File Metadata & SHA-256 Integrity</p>
+              <dl className="mt-2 space-y-1 text-[11px] font-mono tabular-nums">
+                <div className="flex justify-between gap-2">
+                  <dt className="text-[#6B778C] font-sans">SHA-256</dt>
+                  <dd className="text-[#0F1E36]">{shortHash(assessment.integrity.sha256)}</dd>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <dt className="text-[#6B778C] font-sans">Dimensions / Size</dt>
+                  <dd className="text-[#42526E]">
+                    {assessment.metadata.width}×{assessment.metadata.height} ·{' '}
+                    {formatBytes(assessment.integrity.fileSizeBytes)}
+                  </dd>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <dt className="text-[#6B778C] font-sans">Camera EXIF</dt>
+                  <dd className="text-[#42526E] truncate max-w-[190px]">
+                    {assessment.metadata.cameraMake || assessment.metadata.cameraModel
+                      ? `${assessment.metadata.cameraMake || ''} ${assessment.metadata.cameraModel || ''}`.trim()
+                      : 'No EXIF camera tag'}
+                  </dd>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <dt className="text-[#6B778C] font-sans">Software Tag</dt>
+                  <dd className="text-[#42526E] truncate max-w-[190px]">
+                    {assessment.metadata.software || 'None recorded'}
+                  </dd>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <dt className="text-[#6B778C] font-sans">GPS Policy</dt>
+                  <dd className="text-[#42526E]">{humanizeLabel(assessment.metadata.gpsStatus)}</dd>
+                </div>
+              </dl>
+            </div>
           </div>
 
-          <div className="border border-[#E6E3DC] rounded-lg p-3.5 space-y-1.5">
-            <p className="font-semibold text-[#0F1E36]">Manipulation & Forensic Indicators</p>
-            <p className="text-[#526071] font-mono text-[11px] tabular-nums">
-              ELA Residual Index: {assessment.manipulationIndicators.elaAnomalyScore.toFixed(2)} ·
-              Copy-Move Pairs: {assessment.manipulationIndicators.copyMoveBlocksDetected} · Quadrant
-              Noise Ratio: {assessment.manipulationIndicators.noiseInconsistencyRatio}x
-            </p>
-            <p className="text-[#526071] text-[11px]">
-              Editing Software:{' '}
-              {assessment.manipulationIndicators.editingSoftwareDetected || 'None detected'} ·
-              Metadata Conflict:{' '}
-              {assessment.manipulationIndicators.metadataConflictDetected ? 'Detected' : 'None'}
-            </p>
+          {/* Indicators Grid */}
+          <div className="grid sm:grid-cols-2 gap-4">
+            <div className="border border-[#E6E3DC] rounded-lg p-3.5 space-y-1.5">
+              <p className="font-semibold text-[#0F1E36]">AI-Generation &amp; Provenance Indicators</p>
+              <p className="text-[#526071] font-mono text-[11px]">
+                C2PA Credentials:{' '}
+                {assessment.aiGenerationIndicators.c2paPresent
+                  ? assessment.aiGenerationIndicators.c2paVerified
+                    ? 'Present & Structurally Verified'
+                    : 'Present (Unverified)'
+                  : 'Not detected'}
+              </p>
+              {assessment.aiGenerationIndicators.c2paClaimGenerator && (
+                <p className="text-[#526071] text-[11px]">
+                  Claim Generator: {assessment.aiGenerationIndicators.c2paClaimGenerator}
+                </p>
+              )}
+              <p className="text-[#526071] text-[11px]">
+                Generator Signatures:{' '}
+                {assessment.aiGenerationIndicators.generatorMetadataSignatures.length > 0
+                  ? assessment.aiGenerationIndicators.generatorMetadataSignatures.join(', ')
+                  : 'None detected'}
+              </p>
+              {typeof assessment.aiGenerationIndicators.aiSynthesisScore === 'number' && (
+                <p className="text-[#526071] font-mono text-[11px] tabular-nums">
+                  AI-Synthesis ML Index:{' '}
+                  <span
+                    className={
+                      assessment.aiGenerationIndicators.aiSynthesisScore >= 0.62
+                        ? 'text-[#B91C1C] font-semibold'
+                        : 'text-[#0F6B48]'
+                    }
+                  >
+                    {assessment.aiGenerationIndicators.aiSynthesisScore.toFixed(2)}
+                  </span>
+                  {assessment.aiGenerationIndicators.mlFeatureSignals && (
+                    <>
+                      {' '}· HF/Edge {assessment.aiGenerationIndicators.mlFeatureSignals.highFreqEnergyRatio.toFixed(2)}
+                      {' '}· PRNU σ {assessment.aiGenerationIndicators.mlFeatureSignals.flatPatchNoiseFloor.toFixed(2)}
+                      {assessment.aiGenerationIndicators.mlFeatureSignals.generativeDimensionPrior
+                        ? ' · Gen-Canvas Prior'
+                        : ''}
+                    </>
+                  )}
+                </p>
+              )}
+              {assessment.aiGenerationIndicators.syntheticVisualCues.length > 0 && (
+                <ul className="mt-1 space-y-1 text-[11px] text-[#9A3412] list-disc pl-4">
+                  {assessment.aiGenerationIndicators.syntheticVisualCues.map((cue, idx) => (
+                    <li key={idx}>{cue}</li>
+                  ))}
+                </ul>
+              )}
+            </div>
+
+            <div className="border border-[#E6E3DC] rounded-lg p-3.5 space-y-1.5">
+              <p className="font-semibold text-[#0F1E36]">Manipulation &amp; Forensic Indicators</p>
+              <p className="text-[#526071] font-mono text-[11px] tabular-nums">
+                ELA Residual Index: {assessment.manipulationIndicators.elaAnomalyScore.toFixed(2)} ·
+                Copy-Move Pairs: {assessment.manipulationIndicators.copyMoveBlocksDetected} · Quadrant
+                Noise Ratio: {assessment.manipulationIndicators.noiseInconsistencyRatio}x
+              </p>
+              <p className="text-[#526071] text-[11px]">
+                Editing Software:{' '}
+                {assessment.manipulationIndicators.editingSoftwareDetected || 'None detected'} ·
+                Metadata Conflict:{' '}
+                {assessment.manipulationIndicators.metadataConflictDetected ? 'Detected' : 'None'}
+              </p>
+            </div>
+          </div>
+
+          {/* Supporting Evidence & Explicit Detection Limitations */}
+          <div className="grid sm:grid-cols-2 gap-4">
+            <div>
+              <p className="font-semibold text-[#0F1E36] mb-1.5">Supporting Evidence</p>
+              <ul className="space-y-1 text-[#42526E] list-disc pl-4">
+                {assessment.supportingEvidence.map((item, idx) => (
+                  <li key={idx} className="leading-relaxed">
+                    {item}
+                  </li>
+                ))}
+              </ul>
+            </div>
+            <div>
+              <p className="font-semibold text-[#0F1E36] mb-1.5 inline-flex items-center gap-1">
+                <Info className="w-3.5 h-3.5 text-[#6B778C]" />
+                <span>Detection Limitations</span>
+              </p>
+              <ul className="space-y-1 text-[#6B778C] list-disc pl-4">
+                {assessment.limitations.map((lim, idx) => (
+                  <li key={idx} className="leading-relaxed">
+                    {lim}
+                  </li>
+                ))}
+              </ul>
+            </div>
           </div>
         </div>
       )}
-
-      {/* Supporting Evidence & Explicit Detection Limitations */}
-      <div className="grid sm:grid-cols-2 gap-4">
-        <div>
-          <p className="font-semibold text-[#0F1E36] mb-1.5">Supporting Evidence</p>
-          <ul className="space-y-1 text-[#42526E] list-disc pl-4">
-            {assessment.supportingEvidence.map((item, idx) => (
-              <li key={idx} className="leading-relaxed">
-                {item}
-              </li>
-            ))}
-          </ul>
-        </div>
-        <div>
-          <p className="font-semibold text-[#0F1E36] mb-1.5 inline-flex items-center gap-1">
-            <Info className="w-3.5 h-3.5 text-[#6B778C]" />
-            <span>Detection Limitations</span>
-          </p>
-          <ul className="space-y-1 text-[#6B778C] list-disc pl-4">
-            {assessment.limitations.map((lim, idx) => (
-              <li key={idx} className="leading-relaxed">
-                {lim}
-              </li>
-            ))}
-          </ul>
-        </div>
-      </div>
     </div>
   );
 };
@@ -376,7 +458,7 @@ export const ImageTrustAnalyzerPage: React.FC<{
                         active ? 'text-[#6EE7B7]' : 'text-[#6B778C]'
                       }`}
                     >
-                      {catMeta.label} · {im.captureMethod === 'in_app_camera' ? 'Camera' : 'Imported'}
+                      {catMeta.plainTitle} · {im.captureMethod === 'in_app_camera' ? 'Camera' : 'Imported'}
                       {im.isDemo ? ' · DEMO DATA' : ''}
                     </p>
                   </button>

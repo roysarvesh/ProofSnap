@@ -1,9 +1,11 @@
 import crypto from 'node:crypto';
+import { performance } from 'node:perf_hooks';
 import type {
   AgentSeatId,
   AgentSeatSnapshot,
   BoardStatus,
   ConditionClassification,
+  CvSubAgentTrace,
 } from '../../src/types/domain';
 import {
   createSignedFileUrl,
@@ -14,6 +16,7 @@ import {
 import { decodeImageBuffer } from '../vision/imageCodec';
 import { compareRoomPhotographs, type VisionComparisonResult } from '../vision/comparisonEngine';
 import { analyzeRoomPairWithGemini, getConfiguredGeminiModel } from '../vision/geminiAnalyzer';
+import { analyzeImageTrust } from '../trust/imageTrustAnalyzer';
 import type {
   GeneratedFindingDraft,
   OrchestrationImageInput,
@@ -240,6 +243,7 @@ async function runVisualAnalysisSeat(
     ssimScore: number;
     alignmentStatus: 'aligned' | 'shifted' | 'unalignable';
     regions: VisionComparisonResult['regions'];
+    cvSubAgents?: CvSubAgentTrace[];
   }>;
   geminiCallsCount: number;
   retryCount: number;
@@ -269,6 +273,7 @@ async function runVisualAnalysisSeat(
     ssimScore: number;
     alignmentStatus: 'aligned' | 'shifted' | 'unalignable';
     regions: VisionComparisonResult['regions'];
+    cvSubAgents?: CvSubAgentTrace[];
   }> = [];
 
   // Process independent image pairs in bounded parallel batches of 3
@@ -289,10 +294,42 @@ async function runVisualAnalysisSeat(
         const currBuffer = readStoredFile(currKind, pair.current.storageKey);
         const currRgba = decodeImageBuffer(currBuffer, pair.current.mimeType);
 
+        // Forensic Integrity Sub-Agent: screens every compared frame for AI-generation & tampering
+        const tForensic0 = performance.now();
+        const currTrust = analyzeImageTrust({
+          buffer: currBuffer,
+          mimeType: pair.current.mimeType,
+          storageObjectId: pair.current.storageKey,
+          serverUploadedAt: pair.current.serverUploadedAt,
+          captureMethod: 'imported_photo',
+          rgba: currRgba,
+        });
+        const forensicMs = Number((performance.now() - tForensic0).toFixed(2));
+        const aiScore = currTrust.aiGenerationIndicators.aiSynthesisScore ?? 0;
+        const forensicFlagged =
+          currTrust.category === 'MANUAL_REVIEW_REQUIRED' ||
+          currTrust.category === 'INDICATORS_DETECTED';
+        const forensicSubAgent: CvSubAgentTrace = {
+          id: 'forensic_integrity_gate',
+          name: 'AI-Synthesis & Tamper Forensic Sub-Agent',
+          status:
+            currTrust.category === 'MANUAL_REVIEW_REQUIRED'
+              ? 'flag'
+              : forensicFlagged
+                ? 'warn'
+                : 'pass',
+          durationMs: forensicMs,
+          metric: `AI-Idx ${aiScore.toFixed(2)} · ELA ${currTrust.manipulationIndicators.elaAnomalyScore.toFixed(2)}`,
+          detail: forensicFlagged
+            ? `Trust gate flagged ${currTrust.category}: ${currTrust.summary}`
+            : 'No AI-generator headers, clone patches, or high-risk synthetic anomalies detected.',
+        };
+
         let baseBuffer: Buffer | undefined;
         let cvResult: VisionComparisonResult | undefined;
         let heatmapUrl: string | undefined;
         let heatmapStorageKey: string | undefined;
+        let combinedSubAgents: CvSubAgentTrace[] = [forensicSubAgent];
 
         const baseKind = pair.baseline
           ? storedFileExists('evidence', pair.baseline.storageKey)
@@ -320,12 +357,18 @@ async function runVisualAnalysisSeat(
               ssimScore: 1.0,
               alignmentStatus: 'aligned',
               regions: [],
+              cvSubAgents: combinedSubAgents,
             });
             return;
           }
 
           const baseRgba = decodeImageBuffer(baseBuffer, pair.baseline.mimeType);
           cvResult = compareRoomPhotographs(baseRgba, currRgba);
+          combinedSubAgents = [
+            ...cvResult.cvSubAgents.slice(0, 4),
+            forensicSubAgent,
+            ...cvResult.cvSubAgents.slice(4),
+          ];
 
           heatmapStorageKey = `${req.propertyId}/${req.inspectionId}/heatmap_${pair.current.id}.png`;
           saveImmutableFile('heatmap', heatmapStorageKey, cvResult.heatmapPng);
@@ -348,6 +391,7 @@ async function runVisualAnalysisSeat(
               ssimScore: cvResult.ssimScore,
               alignmentStatus: 'unalignable',
               regions: cvResult.regions,
+              cvSubAgents: combinedSubAgents,
             });
             return;
           }
@@ -369,6 +413,7 @@ async function runVisualAnalysisSeat(
             ssimScore: cvResult?.ssimScore ?? 0,
             alignmentStatus: cvResult?.alignmentStatus ?? 'aligned',
             regions: cvResult?.regions ?? [],
+            cvSubAgents: combinedSubAgents,
           });
           return;
         }
@@ -415,6 +460,7 @@ async function runVisualAnalysisSeat(
                 ssimScore: cvResult?.ssimScore ?? 1,
                 alignmentStatus: cvResult?.alignmentStatus ?? 'aligned',
                 regions: cvResult?.regions ?? [],
+                cvSubAgents: combinedSubAgents,
               });
             }
           } catch (err) {
@@ -442,6 +488,7 @@ async function runVisualAnalysisSeat(
             ssimScore: cvResult?.ssimScore ?? 1,
             alignmentStatus: cvResult?.alignmentStatus ?? 'aligned',
             regions: cvResult?.regions ?? [],
+            cvSubAgents: combinedSubAgents,
           });
         }
       }),
@@ -531,6 +578,7 @@ function runConditionClassificationSeat(
       ssimScore: f.ssimScore,
       alignmentStatus: f.alignmentStatus,
       regions: f.regions,
+      cvSubAgents: f.cvSubAgents,
     };
   });
 
@@ -620,6 +668,11 @@ function runEvidenceAuditorSeat(
 
     if (f.classification === 'UNCERTAIN') {
       flags.push('Marked UNCERTAIN; requires explicit landlord/tenant review.');
+    }
+
+    const forensicAgent = f.cvSubAgents?.find((s) => s.id === 'forensic_integrity_gate');
+    if (forensicAgent && (forensicAgent.status === 'flag' || forensicAgent.status === 'warn')) {
+      flags.push(`AI/Tamper Forensic Sub-Agent flagged current image (${forensicAgent.metric}).`);
     }
 
     let auditStatus: 'pass' | 'flagged' | 'fail' = 'pass';

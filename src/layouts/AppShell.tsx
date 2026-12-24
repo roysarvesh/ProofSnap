@@ -3,27 +3,27 @@ import {
   LayoutDashboard,
   Building2,
   ClipboardCheck,
-  History,
-  SlidersHorizontal,
   ShieldCheck,
   FileText,
-  Users,
   Settings,
   LogOut,
   Menu,
   X,
   Plus,
   RotateCcw,
-  Wallet,
   Link2,
   ShieldAlert,
   Banknote,
   UserCircle2,
+  Globe2,
+  Landmark,
 } from 'lucide-react';
 import type { DemoAccountInfo, UserProfile } from '../types/domain';
 import { humanizeLabel } from '../utils/format';
 import { ProofSnapLogo } from '../components/brand/ProofSnapLogo';
 import { ThemeToggleButton } from '../components/ui/ThemeToggleButton';
+
+export type WorkspaceMode = 'rentals' | 'insurance';
 
 export type NavSection =
   | 'overview'
@@ -31,6 +31,7 @@ export type NavSection =
   | 'inspections'
   | 'rent'
   | 'deposits'
+  | 'cfo'
   | 'claims'
   | 'timeline'
   | 'comparisons'
@@ -44,6 +45,8 @@ export type NavSection =
 interface AppShellProps {
   activeNav: NavSection;
   onSelectNav: (nav: NavSection) => void;
+  workspaceMode: WorkspaceMode;
+  onChangeWorkspaceMode: (mode: WorkspaceMode) => void;
   breadcrumb: string[];
   primaryAction?: { label: string; onClick: () => void };
   profile: UserProfile;
@@ -55,26 +58,127 @@ interface AppShellProps {
   children: React.ReactNode;
 }
 
-const NAV_ITEMS: Array<{ id: NavSection; label: string; icon: React.ComponentType<{ className?: string }> }> = [
-  { id: 'overview', label: 'Overview', icon: LayoutDashboard },
-  { id: 'properties', label: 'Properties', icon: Building2 },
-  { id: 'inspections', label: 'Inspections', icon: ClipboardCheck },
-  { id: 'rent', label: 'Rent & Payouts', icon: Banknote },
-  { id: 'deposits', label: 'Deposits', icon: Wallet },
-  { id: 'claims', label: 'Insurance Claims', icon: ShieldAlert },
-  { id: 'timeline', label: 'Evidence Timeline', icon: History },
-  { id: 'comparisons', label: 'Comparisons', icon: SlidersHorizontal },
-  { id: 'trust', label: 'Trust Analyzer', icon: ShieldCheck },
-  { id: 'reports', label: 'Reports', icon: FileText },
-  { id: 'annexure', label: 'Annexure API', icon: Link2 },
-  { id: 'team', label: 'Team & Audit', icon: Users },
-  { id: 'profile', label: 'My Profile', icon: UserCircle2 },
-  { id: 'settings', label: 'Settings', icon: Settings },
-];
+interface SidebarNavItem {
+  id: NavSection;
+  label: string;
+  icon: React.ComponentType<{ className?: string }>;
+  matchSections: NavSection[];
+}
+
+function getStreamlinedNavItems(
+  workspaceMode: WorkspaceMode,
+  role: UserProfile['role'],
+): SidebarNavItem[] {
+  if (workspaceMode === 'insurance') {
+    return [
+      {
+        id: 'claims',
+        label: 'FNOL Claims Desk',
+        icon: ShieldAlert,
+        matchSections: ['claims'],
+      },
+      {
+        id: 'trust',
+        label: 'Trust Analyzer',
+        icon: ShieldCheck,
+        matchSections: ['trust'],
+      },
+      {
+        id: 'reports',
+        label: 'Audit & Exports',
+        icon: FileText,
+        matchSections: ['reports', 'team', 'settings'],
+      },
+      {
+        id: 'profile',
+        label: 'My Profile',
+        icon: UserCircle2,
+        matchSections: ['profile'],
+      },
+    ];
+  }
+
+  // Rental Portfolio Mode — strictly role-scoped (4 tabs for Tenant, 6 tabs for Landlord / PM)
+  if (role === 'tenant') {
+    return [
+      {
+        id: 'overview',
+        label: 'Overview',
+        icon: LayoutDashboard,
+        matchSections: ['overview'],
+      },
+      {
+        id: 'inspections',
+        label: 'Inspections',
+        icon: ClipboardCheck,
+        matchSections: ['inspections', 'comparisons', 'timeline', 'properties'],
+      },
+      {
+        id: 'rent',
+        label: 'Rent & Deposits',
+        icon: Banknote,
+        matchSections: ['rent', 'deposits', 'cfo'],
+      },
+      {
+        id: 'profile',
+        label: 'My Profile',
+        icon: UserCircle2,
+        matchSections: ['profile', 'reports', 'trust', 'team', 'settings'],
+      },
+    ];
+  }
+
+  return [
+    {
+      id: 'overview',
+      label: 'Overview',
+      icon: LayoutDashboard,
+      matchSections: ['overview'],
+    },
+    {
+      id: 'properties',
+      label: 'Properties',
+      icon: Building2,
+      matchSections: ['properties'],
+    },
+    {
+      id: 'inspections',
+      label: 'Inspections',
+      icon: ClipboardCheck,
+      matchSections: ['inspections', 'comparisons', 'timeline'],
+    },
+    {
+      id: 'rent',
+      label: 'Rent & Deposits',
+      icon: Banknote,
+      matchSections: ['rent', 'deposits'],
+    },
+    {
+      id: 'cfo',
+      label: 'Agentic CFO',
+      icon: Landmark,
+      matchSections: ['cfo'],
+    },
+    {
+      id: 'annexure',
+      label: 'WhatsApp Annexures',
+      icon: Link2,
+      matchSections: ['annexure'],
+    },
+    {
+      id: 'reports',
+      label: 'Reports & Audit',
+      icon: FileText,
+      matchSections: ['reports', 'trust', 'team', 'settings'],
+    },
+  ];
+}
 
 export const AppShell: React.FC<AppShellProps> = ({
   activeNav,
   onSelectNav,
+  workspaceMode,
+  onChangeWorkspaceMode,
   breadcrumb,
   primaryAction,
   profile,
@@ -88,6 +192,11 @@ export const AppShell: React.FC<AppShellProps> = ({
   const [mobileOpen, setMobileOpen] = useState(false);
   const [resetting, setResetting] = useState(false);
 
+  const navItems = getStreamlinedNavItems(workspaceMode, profile.role);
+  const effectiveTimezone =
+    profile.timezone ||
+    (typeof Intl !== 'undefined' ? Intl.DateTimeFormat().resolvedOptions().timeZone : 'UTC');
+
   const renderSidebarContent = () => (
     <div className="flex flex-col h-full bg-[#0A0A0D] text-[#F5F3EE]">
       {/* Animated Brand Logo */}
@@ -95,11 +204,11 @@ export const AppShell: React.FC<AppShellProps> = ({
         <button
           type="button"
           onClick={() => {
-            onSelectNav('overview');
+            onSelectNav(workspaceMode === 'insurance' ? 'claims' : 'overview');
             setMobileOpen(false);
           }}
           className="cursor-pointer lp-focus-ring rounded"
-          aria-label="ProofSnap Overview"
+          aria-label="ProofSnap Home"
         >
           <ProofSnapLogo size={28} showWordmark tone="dark" />
         </button>
@@ -113,11 +222,55 @@ export const AppShell: React.FC<AppShellProps> = ({
         </button>
       </div>
 
-      {/* Primary Navigation */}
-      <nav className="flex-1 px-3 py-5 space-y-1 overflow-y-auto" aria-label="Main navigation">
-        {NAV_ITEMS.map((item) => {
+      {/* Product Mode Switcher: Rental Portfolio vs. Insurance Claims (Sidebar-scoped, keeps top bar clean) */}
+      <div className="px-3 pt-4 pb-2">
+        <div
+          className="grid grid-cols-2 gap-1 p-1 rounded-[10px] bg-[#13131A] border border-white/10"
+          role="tablist"
+          aria-label="Workspace mode"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={workspaceMode === 'rentals'}
+            onClick={() => {
+              onChangeWorkspaceMode('rentals');
+              setMobileOpen(false);
+            }}
+            className={`flex items-center justify-center gap-1.5 py-2 px-2 rounded-[7px] text-xs font-medium transition-all cursor-pointer ${
+              workspaceMode === 'rentals'
+                ? 'bg-[#20202A] text-[#D6B26E] border border-[#D6B26E]/35 shadow-sm'
+                : 'text-[#8E8B84] hover:text-[#F5F3EE] border border-transparent'
+            }`}
+          >
+            <Building2 className="w-3.5 h-3.5 shrink-0" />
+            <span>Rentals</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={workspaceMode === 'insurance'}
+            onClick={() => {
+              onChangeWorkspaceMode('insurance');
+              setMobileOpen(false);
+            }}
+            className={`flex items-center justify-center gap-1.5 py-2 px-2 rounded-[7px] text-xs font-medium transition-all cursor-pointer ${
+              workspaceMode === 'insurance'
+                ? 'bg-[#20202A] text-[#D6B26E] border border-[#D6B26E]/35 shadow-sm'
+                : 'text-[#8E8B84] hover:text-[#F5F3EE] border border-transparent'
+            }`}
+          >
+            <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
+            <span>Insurance</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Primary Role-Scoped Navigation */}
+      <nav className="flex-1 px-3 py-3 space-y-1 overflow-y-auto" aria-label="Main navigation">
+        {navItems.map((item) => {
           const Icon = item.icon;
-          const active = activeNav === item.id;
+          const active = item.matchSections.includes(activeNav);
           return (
             <button
               key={item.id}
@@ -141,7 +294,7 @@ export const AppShell: React.FC<AppShellProps> = ({
         })}
       </nav>
 
-      {/* Account Footer */}
+      {/* Account Footer + Global Timezone + Settings Shortcut */}
       <div className="p-4 border-t border-white/10 bg-[#070709]">
         <button
           type="button"
@@ -149,8 +302,10 @@ export const AppShell: React.FC<AppShellProps> = ({
             onSelectNav('profile');
             setMobileOpen(false);
           }}
-          className="w-full text-left min-w-0 p-2 -mx-2 rounded-lg hover:bg-white/[0.06] transition-colors cursor-pointer group"
-          title="View and edit your profile & support cases"
+          className={`w-full text-left min-w-0 p-2 -mx-2 rounded-lg transition-colors cursor-pointer group ${
+            activeNav === 'profile' ? 'bg-white/[0.08]' : 'hover:bg-white/[0.06]'
+          }`}
+          title="View and edit your global profile, timezone, and support cases"
         >
           <p className="text-sm font-medium text-[#F5F3EE] group-hover:text-[#D6B26E] transition-colors truncate">
             {profile.displayName}
@@ -158,25 +313,46 @@ export const AppShell: React.FC<AppShellProps> = ({
           <p className="text-xs text-[#9C9992] truncate">
             {humanizeLabel(profile.role)} · {profile.email}
           </p>
-          {profile.phone && (
-            <p className="mt-0.5 text-[11px] font-mono text-[#A3A09A] truncate">
-              {profile.phone}
-            </p>
-          )}
+          <p className="mt-1 inline-flex items-center gap-1.5 text-[11px] font-mono text-[#9C9992] truncate max-w-full">
+            <Globe2 className="w-3 h-3 text-[#D6B26E] shrink-0" />
+            <span className="truncate">
+              {profile.country ? `${profile.country} · ` : ''}
+              {effectiveTimezone}
+            </span>
+          </p>
           {isDemoSession && (
             <p className="mt-1 text-[11px] font-mono text-[#D6B26E] font-medium">
               SAMPLE WORKSPACE · ISOLATED
             </p>
           )}
         </button>
-        <button
-          type="button"
-          onClick={onSignOut}
-          className="mt-3 w-full inline-flex items-center justify-center gap-2 px-3 py-2 text-xs font-medium text-[#E5E2DA] bg-[#141419] border border-white/12 rounded-[9px] hover:bg-[#1E1E26] hover:text-white transition-colors cursor-pointer"
-        >
-          <LogOut className="w-3.5 h-3.5" />
-          <span>{isDemoSession ? 'Exit Sample Workspace' : 'Sign Out'}</span>
-        </button>
+
+        <div className="mt-3 flex items-center gap-2">
+          <button
+            type="button"
+            onClick={onSignOut}
+            className="flex-1 inline-flex items-center justify-center gap-2 px-3 py-2 text-xs font-medium text-[#E5E2DA] bg-[#141419] border border-white/12 rounded-[9px] hover:bg-[#1E1E26] hover:text-white transition-colors cursor-pointer"
+          >
+            <LogOut className="w-3.5 h-3.5" />
+            <span>{isDemoSession ? 'Exit Sample' : 'Sign Out'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              onSelectNav('settings');
+              setMobileOpen(false);
+            }}
+            className={`p-2 rounded-[9px] border transition-colors cursor-pointer ${
+              activeNav === 'settings'
+                ? 'bg-[#20202A] border-[#D6B26E]/40 text-[#D6B26E]'
+                : 'bg-[#141419] border-white/12 text-[#A3A09A] hover:text-white hover:bg-[#1E1E26]'
+            }`}
+            aria-label="Workspace settings"
+            title="Workspace settings"
+          >
+            <Settings className="w-4 h-4" />
+          </button>
+        </div>
       </div>
     </div>
   );
@@ -253,7 +429,7 @@ export const AppShell: React.FC<AppShellProps> = ({
             <div className="mb-6 bg-[#111115] text-[#F5F3EE] border border-[#D6B26E]/35 rounded-[12px] px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
               <div className="text-[#C8C5BD] leading-relaxed">
                 <span className="font-mono font-semibold text-[#D6B26E]">SAMPLE WORKSPACE</span> —
-                Fictional accounts, timestamps (Asia/Kolkata), synthetic photographs, and reports
+                Fictional accounts, multi-timezone records, synthetic photographs, and reports
                 are isolated from live Firestore records.
               </div>
               <div className="flex flex-wrap items-center gap-2 shrink-0">

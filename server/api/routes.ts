@@ -60,6 +60,7 @@ import { registerWedgeDRoutes } from './wedgeDRoutes';
 import { registerRentPayoutRoutes } from './rentPayoutRoutes';
 import { registerPaymentGatewayRoutes } from './paymentGatewayRoutes';
 import { registerSupportRoutes } from './supportRoutes';
+import { registerCfoRoutes } from './cfoRoutes';
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -762,6 +763,28 @@ export function createApiRouter(): express.Router {
       const currRgba = decodeImageBuffer(currBuf, parsed.data.currentMimeType);
 
       const cv = compareRoomPhotographs(baseRgba, currRgba);
+      const tForensic = performance.now();
+      const currTrust = analyzeImageTrust({
+        buffer: currBuf,
+        mimeType: parsed.data.currentMimeType,
+        originalFilename: parsed.data.currentStorageKey,
+        storageObjectId: parsed.data.currentStorageKey,
+        serverUploadedAt: new Date().toISOString(),
+        captureMethod: 'imported_photo',
+      });
+      const aiScore = currTrust.aiGenerationIndicators.aiSynthesisScore ?? 0;
+      const forensicAgent = {
+        id: 'forensic_integrity_gate' as const,
+        name: 'Forensic AI-Synthesis & Tamper Gate',
+        status:
+          currTrust.category === 'INDICATORS_DETECTED' ||
+          currTrust.category === 'MANUAL_REVIEW_REQUIRED'
+            ? ('warning' as const)
+            : ('completed' as const),
+        durationMs: Number((performance.now() - tForensic).toFixed(2)),
+        metricSummary: `Trust=${currTrust.category} · AI-index=${aiScore.toFixed(2)}`,
+        detail: currTrust.summary,
+      };
       const heatKey = useDemoStore
         ? `pair_heat_${crypto.randomBytes(5).toString('hex')}.png`
         : `ad_hoc/pair_heat_${crypto.randomBytes(5).toString('hex')}.png`;
@@ -777,6 +800,7 @@ export function createApiRouter(): express.Router {
         regions: cv.regions,
         summaryNote: cv.summaryNote,
         heatmapUrl: signedHeat.url,
+        cvSubAgents: [...cv.cvSubAgents, forensicAgent],
       });
     } catch (err) {
       res.status(400).json({
@@ -1285,6 +1309,7 @@ export function createApiRouter(): express.Router {
             heatmapUrl: livingHeatUrl,
             heatmapStorageKey: livingHeatKey,
             summaryNote: livingCv.summaryNote,
+            cvSubAgents: livingCv.cvSubAgents,
           },
           kitchen: {
             ssimScore: kitchenCv.ssimScore,
@@ -1293,6 +1318,7 @@ export function createApiRouter(): express.Router {
             heatmapUrl: kitchenHeatUrl,
             heatmapStorageKey: kitchenHeatKey,
             summaryNote: kitchenCv.summaryNote,
+            cvSubAgents: kitchenCv.cvSubAgents,
           },
         },
       });
@@ -1383,6 +1409,8 @@ export function createApiRouter(): express.Router {
   registerPaymentGatewayRoutes(router);
   // Mount Multilingual AI Customer Support Agent, Case Escalation, Profile & 5-Star Feedback routes
   registerSupportRoutes(router);
+  // Mount Agentic CFO (5 Financial Sub-Agents + Live Stripe CFO_KEY Telemetry + Product Strategist)
+  registerCfoRoutes(router);
 
   return router;
 }

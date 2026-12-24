@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   Download,
   FolderPlus,
+  Landmark,
   Layers,
   Search,
   ShieldAlert,
@@ -51,6 +52,7 @@ interface OverviewPageProps {
   onOpenProperty: (propertyId: string) => void;
   onOpenRent: () => void;
   onOpenDeposits: () => void;
+  onOpenCfo?: () => void;
   onOpenClaims: () => void;
   onOpenTimeline: () => void;
   onOpenTrustAnalyzer: () => void;
@@ -134,6 +136,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
   onOpenProperty,
   onOpenRent,
   onOpenDeposits,
+  onOpenCfo,
   onOpenClaims,
   onOpenTimeline,
   onOpenTrustAnalyzer,
@@ -658,19 +661,31 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
             or analytics lens below to inspect live integrity, deposits, and insurance claims.
           </p>
         </div>
-        {!isDemoSession && !properties.some((p) => p.isDemo) && (
-          <button
-            type="button"
-            disabled={seedingDemo}
-            onClick={onLoadDemo}
-            className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium text-[#0E0E11] bg-white border border-[#DCD7CC] hover:bg-[#F0EDE5] disabled:opacity-60 rounded-[9px] transition-colors whitespace-nowrap cursor-pointer"
-          >
-            <Layers className="w-3.5 h-3.5 text-[#9A742E]" />
-            <span>
-              {seedingDemo ? 'Preparing Sample Workspace…' : 'Load Sample Property (The Cedars 4B)'}
-            </span>
-          </button>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {onOpenCfo && (
+            <button
+              type="button"
+              onClick={onOpenCfo}
+              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium text-[#F5F3EE] bg-[#0E0E11] hover:bg-[#222229] dark:bg-[#D6B26E] dark:text-[#070708] dark:hover:bg-[#E2C383] rounded-[9px] transition-colors whitespace-nowrap cursor-pointer"
+            >
+              <Landmark className="w-3.5 h-3.5 text-[#D6B26E] dark:text-[#070708]" />
+              <span>Agentic CFO &amp; Stripe</span>
+            </button>
+          )}
+          {!isDemoSession && !properties.some((p) => p.isDemo) && (
+            <button
+              type="button"
+              disabled={seedingDemo}
+              onClick={onLoadDemo}
+              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium text-[#0E0E11] bg-white border border-[#DCD7CC] hover:bg-[#F0EDE5] disabled:opacity-60 rounded-[9px] transition-colors whitespace-nowrap cursor-pointer"
+            >
+              <Layers className="w-3.5 h-3.5 text-[#9A742E]" />
+              <span>
+                {seedingDemo ? 'Preparing Sample Workspace…' : 'Load Sample Property (The Cedars 4B)'}
+              </span>
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Interactive Dynamic Property Scope Selector */}

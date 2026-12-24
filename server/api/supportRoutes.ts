@@ -97,6 +97,8 @@ const UpdateProfileSchema = z.object({
     })
     .optional(),
   city: z.string().trim().max(100).optional(),
+  country: z.string().trim().max(80).optional(),
+  timezone: z.string().trim().max(64).optional(),
   preferredLanguage: z.string().trim().max(48).optional(),
   supportChannelPreference: z.enum(['email', 'phone', 'both']).optional(),
 });
@@ -237,6 +239,8 @@ export function registerSupportRoutes(router: express.Router): void {
       organization: parsed.data.organization ?? existing.organization,
       phone: parsed.data.phone ?? existing.phone,
       city: parsed.data.city ?? existing.city,
+      country: parsed.data.country ?? existing.country,
+      timezone: parsed.data.timezone ?? existing.timezone,
       preferredLanguage: parsed.data.preferredLanguage ?? existing.preferredLanguage,
       supportChannelPreference:
         parsed.data.supportChannelPreference ?? existing.supportChannelPreference,

@@ -3,6 +3,7 @@ import type {
   AgentSeatSnapshot,
   BoardStatus,
   ConditionClassification,
+  CvSubAgentTrace,
   DiffRegion,
 } from '../../src/types/domain';
 
@@ -73,6 +74,7 @@ export interface GeneratedFindingDraft {
   ssimScore: number;
   alignmentStatus: 'aligned' | 'shifted' | 'unalignable';
   regions: DiffRegion[];
+  cvSubAgents?: CvSubAgentTrace[];
   auditStatus: 'pass' | 'flagged' | 'fail';
   auditNotes: string;
 }

@@ -11,13 +11,37 @@ import { decodeImageBuffer, resizeRGBA, toGrayscaleLuma, type RGBAImage } from '
 
 const AI_GENERATOR_PATTERNS: Array<{ name: string; regex: RegExp }> = [
   { name: 'C2PA / trainedAlgorithmicMedia', regex: /trainedAlgorithmicMedia|compositeWithTrainedAlgorithmicMedia/i },
-  { name: 'OpenAI / DALL-E', regex: /\b(dall-?e|chatgpt|openai)\b/i },
-  { name: 'Midjourney', regex: /\bmidjourney\b/i },
-  { name: 'Stable Diffusion / ComfyUI / Automatic1111', regex: /(stable\s*diffusion|comfyui|automatic1111|sdxl|controlnet|cfg scale:\s*\d)/i },
-  { name: 'Adobe Firefly', regex: /\bfirefly\b/i },
-  { name: 'Google Imagen / SynthID metadata', regex: /\b(imagen|synthid|made with google ai)\b/i },
+  { name: 'OpenAI / DALL-E / ChatGPT', regex: /\b(dall-?e|chatgpt|openai|gpt-image)\b/i },
+  { name: 'Midjourney', regex: /\b(midjourney|mj_v[456]|--ar\s+\d+:\d+)\b/i },
+  {
+    name: 'Stable Diffusion / ComfyUI / Automatic1111',
+    regex: /(stable\s*diffusion|comfyui|automatic1111|sdxl|controlnet|cfg scale:\s*\d|negative prompt:|steps:\s*\d+,\s*sampler:|"class_type":\s*"KSampler")/i,
+  },
+  { name: 'Black Forest Labs / Flux', regex: /\b(flux\.?1|black\s*forest\s*labs|bfl\.ai)\b/i },
+  { name: 'Adobe Firefly / Generative Fill', regex: /\b(firefly|adobe\s*generative|generative\s*fill)\b/i },
+  { name: 'Google Imagen / Gemini / SynthID', regex: /\b(imagen|synthid|made with google ai|google\s*ai|gemini\s*image)\b/i },
+  { name: 'Leonardo / Ideogram / Recraft / Higgsfield / Runway', regex: /\b(leonardo\.ai|ideogram|recraft|higgsfield|runwayml|klingai|sora)\b/i },
   { name: 'ProofSnap Synthetic Demo Marker', regex: /PROOFSNAP_DEMO_SYNTHETIC/i },
 ];
+
+const CANONICAL_AI_DIMENSIONS = new Set<string>([
+  '512x512',
+  '768x768',
+  '1024x1024',
+  '1024x1792',
+  '1792x1024',
+  '1344x768',
+  '768x1344',
+  '896x1152',
+  '1152x896',
+  '1536x1024',
+  '1024x1536',
+  '1408x768',
+  '768x1408',
+  '1280x768',
+  '768x1280',
+  '2048x2048',
+]);
 
 const EDITING_SOFTWARE_PATTERNS: Array<{ name: string; regex: RegExp }> = [
   { name: 'Adobe Photoshop', regex: /photoshop/i },
@@ -422,6 +446,200 @@ function runPixelForensics(rgba: RGBAImage): {
   return { elaAnomalyScore, copyMoveBlocksDetected, noiseInconsistencyRatio, notes };
 }
 
+/**
+ * Multi-Signal ML/Forensic AI-Synthesis Feature Extractor.
+ * Operates even when EXIF/C2PA headers are stripped (e.g. WhatsApp/screenshot re-saves).
+ * Signals:
+ *  1. High-frequency Laplacian spectral roll-off vs mid-frequency Sobel edge energy.
+ *  2. Flat-patch PRNU sensor noise floor (real CMOS sensors preserve Poisson-Gaussian shot noise).
+ *  3. RGB chrominance channel correlation across smooth gradients.
+ *  4. Canonical generative canvas resolution prior when optical camera EXIF is absent.
+ */
+function runAiSynthesisFeatureExtraction(
+  rgba: RGBAImage,
+  parsed: ParsedMetadata,
+  hasAiMetadata: boolean,
+): {
+  aiSynthesisScore: number;
+  syntheticVisualCues: string[];
+  mlFeatureSignals: {
+    highFreqEnergyRatio: number;
+    flatPatchNoiseFloor: number;
+    chromaCorrelation: number;
+    generativeDimensionPrior: boolean;
+  };
+} {
+  const norm = resizeRGBA(rgba, 256, 192);
+  const { width, height, data } = norm;
+  const gray = toGrayscaleLuma(norm);
+
+  // 1. Spectral high-frequency Laplacian micro-energy vs mid-frequency Sobel edge energy
+  let lapAbsSum = 0;
+  let sobelAbsSum = 0;
+  let pixelCount = 0;
+  for (let y = 1; y < height - 1; y++) {
+    for (let x = 1; x < width - 1; x++) {
+      const idx = y * width + x;
+      const c = gray[idx];
+      const lap = Math.abs(
+        4 * c - gray[idx - 1] - gray[idx + 1] - gray[idx - width] - gray[idx + width],
+      );
+      const gx =
+        -gray[idx - width - 1] +
+        gray[idx - width + 1] -
+        2 * gray[idx - 1] +
+        2 * gray[idx + 1] -
+        gray[idx + width - 1] +
+        gray[idx + width + 1];
+      const gy =
+        -gray[idx - width - 1] -
+        2 * gray[idx - width] -
+        gray[idx - width + 1] +
+        gray[idx + width - 1] +
+        2 * gray[idx + width] +
+        gray[idx + width + 1];
+      const sobel = Math.sqrt(gx * gx + gy * gy) * 0.25;
+      lapAbsSum += lap;
+      sobelAbsSum += sobel;
+      pixelCount++;
+    }
+  }
+  const meanLap = lapAbsSum / Math.max(1, pixelCount);
+  const meanSobel = sobelAbsSum / Math.max(1, pixelCount);
+  const highFreqEnergyRatio = Number((meanLap / Math.max(0.5, meanSobel)).toFixed(3));
+
+  // 2. Patch-wise PRNU sensor noise floor (bottom 30% flattest 8x8 blocks)
+  const patchStds: number[] = [];
+  for (let by = 0; by + 8 <= height; by += 8) {
+    for (let bx = 0; bx + 8 <= width; bx += 8) {
+      let sum = 0;
+      for (let dy = 0; dy < 8; dy++) {
+        for (let dx = 0; dx < 8; dx++) {
+          sum += gray[(by + dy) * width + (bx + dx)];
+        }
+      }
+      const mean = sum / 64;
+      let varSum = 0;
+      for (let dy = 0; dy < 8; dy++) {
+        for (let dx = 0; dx < 8; dx++) {
+          const d = gray[(by + dy) * width + (bx + dx)] - mean;
+          varSum += d * d;
+        }
+      }
+      patchStds.push(Math.sqrt(varSum / 64));
+    }
+  }
+  patchStds.sort((a, b) => a - b);
+  const flatSliceEnd = Math.max(1, Math.floor(patchStds.length * 0.3));
+  const flatPatchNoiseFloor = Number(
+    (
+      patchStds.slice(0, flatSliceEnd).reduce((acc, v) => acc + v, 0) / flatSliceEnd
+    ).toFixed(3),
+  );
+
+  // 3. RGB channel cross-correlation on sampled pixels
+  let sumR = 0;
+  let sumG = 0;
+  let sumB = 0;
+  let samples = 0;
+  for (let i = 0; i < data.length; i += 16) {
+    sumR += data[i];
+    sumG += data[i + 1];
+    sumB += data[i + 2];
+    samples++;
+  }
+  const meanR = sumR / Math.max(1, samples);
+  const meanG = sumG / Math.max(1, samples);
+  const meanB = sumB / Math.max(1, samples);
+  let covRG = 0;
+  let covGB = 0;
+  let varR = 0;
+  let varG = 0;
+  let varB = 0;
+  for (let i = 0; i < data.length; i += 16) {
+    const dr = data[i] - meanR;
+    const dg = data[i + 1] - meanG;
+    const db = data[i + 2] - meanB;
+    covRG += dr * dg;
+    covGB += dg * db;
+    varR += dr * dr;
+    varG += dg * dg;
+    varB += db * db;
+  }
+  const corrRG = Math.sqrt(varR * varG) > 1e-5 ? Math.abs(covRG / Math.sqrt(varR * varG)) : 1;
+  const corrGB = Math.sqrt(varG * varB) > 1e-5 ? Math.abs(covGB / Math.sqrt(varG * varB)) : 1;
+  const chromaCorrelation = Number(((corrRG + corrGB) / 2).toFixed(3));
+
+  // 4. Generative resolution prior when camera optics EXIF is absent
+  const hasCameraOptics = Boolean(parsed.cameraMake || parsed.cameraModel);
+  const dimKey = `${rgba.width}x${rgba.height}`;
+  const isSquarePowerOfTwo =
+    rgba.width === rgba.height && rgba.width >= 512 && rgba.width % 128 === 0;
+  const generativeDimensionPrior =
+    !hasCameraOptics && (CANONICAL_AI_DIMENSIONS.has(dimKey) || isSquarePowerOfTwo);
+
+  let score = 0;
+  const syntheticVisualCues: string[] = [];
+
+  if (hasAiMetadata) {
+    score = Math.max(score, 0.88);
+    syntheticVisualCues.push(
+      'Explicit generative-AI metadata or Content Credential claim detected in file container headers.',
+    );
+  }
+
+  // Only accumulate pixel-statistical synthesis score when no verified C2PA camera credential exists
+  if (!parsed.c2paVerified) {
+    if (generativeDimensionPrior) {
+      score += 0.34;
+      syntheticVisualCues.push(
+        `Canonical generative-model canvas dimensions (${dimKey}) with zero camera optics EXIF Make/Model.`,
+      );
+    }
+
+    if (flatPatchNoiseFloor < 1.65 && !hasCameraOptics) {
+      score += 0.34;
+      syntheticVisualCues.push(
+        `PRNU sensor noise-floor deficit detected across flat surfaces (flat-patch σ=${flatPatchNoiseFloor.toFixed(2)}, consistent with denoised diffusion or CGI synthesis rather than optical CMOS shot noise).`,
+      );
+    } else if (flatPatchNoiseFloor < 2.8 && !hasCameraOptics) {
+      score += 0.16;
+      syntheticVisualCues.push(
+        `Low optical sensor noise floor on flat patches (σ=${flatPatchNoiseFloor.toFixed(2)}) with absent camera EXIF.`,
+      );
+    }
+
+    if (highFreqEnergyRatio < 0.24 && !hasCameraOptics) {
+      score += 0.28;
+      syntheticVisualCues.push(
+        `High-frequency Laplacian spectral roll-off (HF/Edge ratio ${highFreqEnergyRatio.toFixed(2)}), typical of latent-diffusion upscalers and synthetic renders.`,
+      );
+    } else if (highFreqEnergyRatio < 0.34 && !hasCameraOptics) {
+      score += 0.14;
+    }
+
+    if (chromaCorrelation > 0.965 && flatPatchNoiseFloor < 2.5 && !hasCameraOptics) {
+      score += 0.14;
+      syntheticVisualCues.push(
+        `Elevated cross-channel chrominance smoothness (r=${chromaCorrelation.toFixed(3)}) across low-noise gradients.`,
+      );
+    }
+  }
+
+  const aiSynthesisScore = Number(Math.min(0.99, score).toFixed(2));
+
+  return {
+    aiSynthesisScore,
+    syntheticVisualCues: aiSynthesisScore >= 0.55 || hasAiMetadata ? syntheticVisualCues : [],
+    mlFeatureSignals: {
+      highFreqEnergyRatio,
+      flatPatchNoiseFloor,
+      chromaCorrelation,
+      generativeDimensionPrior,
+    },
+  };
+}
+
 export interface AnalyzeTrustParams {
   buffer: Buffer;
   mimeType: string;
@@ -582,6 +800,13 @@ export function analyzeImageTrust(params: AnalyzeTrustParams): ImageTrustAssessm
 
   const hasAiMetadata =
     generatorMetadataSignatures.length > 0 || watermarkIndicators.length > 0;
+  const aiSynthesis = runAiSynthesisFeatureExtraction(rgba, parsed, hasAiMetadata);
+  const hasStatisticalAiCues = aiSynthesis.aiSynthesisScore >= 0.62;
+
+  for (const cue of aiSynthesis.syntheticVisualCues) {
+    supportingEvidence.push(`AI-Synthesis ML Gate: ${cue}`);
+  }
+
   const hasStrongForensicAnomaly =
     forensics.copyMoveBlocksDetected >= 2 ||
     (forensics.elaAnomalyScore >= 0.45 && forensics.noiseInconsistencyRatio >= 6.5);
@@ -591,22 +816,26 @@ export function analyzeImageTrust(params: AnalyzeTrustParams): ImageTrustAssessm
     forensics.elaAnomalyScore >= 0.45;
   const isTooSmallOrLowSignal = rgba.width < 200 || rgba.height < 200 || params.buffer.byteLength < 8_000;
 
-  if (isTooSmallOrLowSignal && !hasAiMetadata && !parsed.c2paPresent) {
+  if (isTooSmallOrLowSignal && !hasAiMetadata && !parsed.c2paPresent && !hasStatisticalAiCues) {
     category = 'INSUFFICIENT_INFORMATION';
     summary =
       'Image dimensions or file size are too small for reliable forensic analysis. Request an original full-resolution photograph.';
   } else if (
-    (hasStrongForensicAnomaly && (Boolean(editingSoftwareDetected) || metadataConflictDetected)) ||
+    (hasStrongForensicAnomaly && (Boolean(editingSoftwareDetected) || metadataConflictDetected || hasAiMetadata || hasStatisticalAiCues)) ||
     (parsed.c2paPresent && !parsed.c2paVerified && (hasStrongForensicAnomaly || metadataConflictDetected)) ||
     forensics.copyMoveBlocksDetected >= 3
   ) {
     category = 'MANUAL_REVIEW_REQUIRED';
     summary =
-      'Conflicting metadata or multiple manipulation indicators (such as duplicated patch regions or editing traces) require manual human review.';
+      'Conflicting metadata or multiple manipulation/synthetic indicators require mandatory manual human review before relying on this file.';
   } else if (hasAiMetadata) {
     category = 'INDICATORS_DETECTED';
     summary =
-      'Metadata or content credentials contain AI-generation or synthetic asset indicators. Review provenance details before relying on this file.';
+      'Metadata or content credentials contain explicit AI-generation or synthetic asset indicators. Review provenance details and request a live in-app camera capture.';
+  } else if (hasStatisticalAiCues) {
+    category = 'INDICATORS_DETECTED';
+    summary =
+      `Probabilistic AI-synthesis forensic signals detected (composite index ${aiSynthesis.aiSynthesisScore.toFixed(2)}: spectral roll-off, sensor noise deficit, or generative canvas priors without camera EXIF). Statistical detection is non-conclusive; request an original in-app camera photograph.`;
   } else if (parsed.c2paPresent && parsed.c2paVerified && !hasStrongForensicAnomaly && !metadataConflictDetected) {
     category = 'VERIFIED_PROVENANCE';
     summary =
@@ -636,7 +865,9 @@ export function analyzeImageTrust(params: AnalyzeTrustParams): ImageTrustAssessm
       c2paClaimGenerator: parsed.c2paClaimGenerator,
       generatorMetadataSignatures,
       watermarkIndicators,
-      syntheticVisualCues: [], // Strictly never claim AI generation from visual pixels alone
+      syntheticVisualCues: aiSynthesis.syntheticVisualCues,
+      aiSynthesisScore: aiSynthesis.aiSynthesisScore,
+      mlFeatureSignals: aiSynthesis.mlFeatureSignals,
     },
     manipulationIndicators: {
       elaAnomalyScore: forensics.elaAnomalyScore,

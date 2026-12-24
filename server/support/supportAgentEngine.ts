@@ -1,3 +1,4 @@
+import { performance } from 'node:perf_hooks';
 import { GoogleGenAI } from '@google/genai';
 import {
   SUPPORT_CATEGORIES,
@@ -6,6 +7,26 @@ import {
   type SupportNavTarget,
 } from '../../src/types/domain';
 import { getConfiguredGeminiModel } from '../vision/geminiAnalyzer';
+
+const SUPPORT_CACHE_MAX = 250;
+const supportReplyCache = new Map<string, SupportAgentReply>();
+
+function getCachedReply(key: string): SupportAgentReply | undefined {
+  const hit = supportReplyCache.get(key);
+  if (!hit) return undefined;
+  // Refresh LRU order
+  supportReplyCache.delete(key);
+  supportReplyCache.set(key, hit);
+  return hit;
+}
+
+function setCachedReply(key: string, reply: SupportAgentReply): void {
+  if (supportReplyCache.size >= SUPPORT_CACHE_MAX) {
+    const oldest = supportReplyCache.keys().next().value;
+    if (oldest !== undefined) supportReplyCache.delete(oldest);
+  }
+  supportReplyCache.set(key, reply);
+}
 
 let cachedSupportClient: GoogleGenAI | null = null;
 
@@ -42,6 +63,7 @@ const NAV_LABELS: Record<SupportNavTarget, string> = {
   inspections: 'Open Inspections',
   rent: 'Open Rent & Payouts',
   deposits: 'Open Security Deposits',
+  cfo: 'Open Agentic CFO',
   claims: 'Open Insurance Claims',
   timeline: 'Open Evidence Timeline',
   comparisons: 'Open Visual Comparisons',
@@ -163,6 +185,7 @@ const SUPPORT_RESPONSE_SCHEMA = {
         'inspections',
         'rent',
         'deposits',
+        'cfo',
         'claims',
         'timeline',
         'comparisons',
@@ -378,9 +401,29 @@ export async function runMultilingualSupportAgent(params: {
     preferredLanguage?: string;
   };
 }): Promise<SupportAgentReply> {
+  const t0 = performance.now();
+  const normalizedKey = `${params.selectedCategory || 'auto'}::${params.message.trim().toLowerCase()}`;
+  const cached = getCachedReply(normalizedKey);
+  if (cached) {
+    const responseTimeMs = Number(Math.max(0.05, performance.now() - t0).toFixed(2));
+    return {
+      ...cached,
+      responseTimeMs,
+      engineTier: 'server_fast_path',
+    };
+  }
+
   // If GEMINI_API_KEY is not configured in this runtime, smoothly serve resilient multilingual routing
   if (!process.env.GEMINI_API_KEY?.trim()) {
-    return runResilientFallbackSupport(params);
+    const fallback = runResilientFallbackSupport(params);
+    const responseTimeMs = Number(Math.max(0.05, performance.now() - t0).toFixed(2));
+    const res: SupportAgentReply = {
+      ...fallback,
+      responseTimeMs,
+      engineTier: 'server_fast_path',
+    };
+    setCachedReply(normalizedKey, res);
+    return res;
   }
 
   const ai = getSupportGeminiClient();
@@ -465,7 +508,7 @@ Detect the user's language, classify strictly into one of the 7 ProofSnap catego
             ? defaultNavForCategory
             : undefined;
 
-      return {
+      const finalReply: SupportAgentReply = {
         reply: parsed.reply?.trim() || 'I am here to help. Could you share a bit more detail?',
         detectedLanguage: parsed.detectedLanguage?.trim() || 'English',
         matchedCategory: requiresHumanEscalation && confidence < 0.4 ? 'unmatched' : matchedCategory,
@@ -482,7 +525,11 @@ Detect the user's language, classify strictly into one of the 7 ProofSnap catego
           ? parsed.followUpSuggestions.filter((s) => typeof s === 'string' && s.trim().length > 0).slice(0, 3)
           : [],
         modelUsed: model,
+        responseTimeMs: Number((performance.now() - t0).toFixed(2)),
+        engineTier: 'gemini_llm',
       };
+      setCachedReply(normalizedKey, finalReply);
+      return finalReply;
     } catch {
       if (attempt < 1) {
         await delay(450);
@@ -491,5 +538,12 @@ Detect the user's language, classify strictly into one of the 7 ProofSnap catego
   }
 
   // Graceful fallback if Gemini is transiently unreachable
-  return runResilientFallbackSupport(params);
+  const fallback = runResilientFallbackSupport(params);
+  const res: SupportAgentReply = {
+    ...fallback,
+    responseTimeMs: Number(Math.max(0.05, performance.now() - t0).toFixed(2)),
+    engineTier: 'server_fast_path',
+  };
+  setCachedReply(normalizedKey, res);
+  return res;
 }

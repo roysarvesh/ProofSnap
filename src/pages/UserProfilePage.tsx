@@ -13,6 +13,7 @@ import {
   UserCircle2,
 } from 'lucide-react';
 import {
+  GLOBAL_TIMEZONES,
   MASCOT_RATING_META,
   SUPPORT_CATEGORIES,
   type SupportCase,
@@ -37,6 +38,8 @@ interface UserProfilePageProps {
     role: UserRole;
     phone: string;
     city: string;
+    country: string;
+    timezone: string;
     preferredLanguage: string;
     supportChannelPreference: SupportPreferredChannel;
   }) => Promise<void>;
@@ -80,6 +83,10 @@ export const UserProfilePage: React.FC<UserProfilePageProps> = ({
   );
   const [phone, setPhone] = useState(profile.phone || '');
   const [city, setCity] = useState(profile.city || '');
+  const [country, setCountry] = useState(profile.country || '');
+  const [timezone, setTimezone] = useState(
+    profile.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+  );
   const [preferredLanguage, setPreferredLanguage] = useState(
     profile.preferredLanguage || 'English',
   );
@@ -97,6 +104,8 @@ export const UserProfilePage: React.FC<UserProfilePageProps> = ({
     setRole(profile.role === 'admin' ? 'property_manager' : profile.role);
     setPhone(profile.phone || '');
     setCity(profile.city || '');
+    setCountry(profile.country || '');
+    setTimezone(profile.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC');
     setPreferredLanguage(profile.preferredLanguage || 'English');
     setSupportChannelPreference(profile.supportChannelPreference || 'both');
     setSavedNotice(null);
@@ -134,6 +143,8 @@ export const UserProfilePage: React.FC<UserProfilePageProps> = ({
         role,
         phone: phone.trim(),
         city: city.trim(),
+        country: country.trim(),
+        timezone: timezone.trim() || 'UTC',
         preferredLanguage: preferredLanguage.trim() || 'English',
         supportChannelPreference,
       });
@@ -321,10 +332,51 @@ export const UserProfilePage: React.FC<UserProfilePageProps> = ({
                   type="text"
                   value={city}
                   onChange={(e) => setCity(e.target.value)}
-                  placeholder="Mumbai, Bengaluru, London…"
+                  placeholder="London, New York, Dubai, Mumbai…"
                   className="w-full pl-9 pr-3 py-2 text-sm bg-white border border-[#DCD8CE] rounded-lg focus:outline-none focus:border-[#D6B26E]"
                 />
               </div>
+            </div>
+
+            <div>
+              <label
+                htmlFor="profile-country"
+                className="block text-xs font-medium text-[#344563] mb-1.5"
+              >
+                Country of Residence
+              </label>
+              <input
+                id="profile-country"
+                type="text"
+                value={country}
+                onChange={(e) => setCountry(e.target.value)}
+                placeholder="United Kingdom, USA, UAE, India…"
+                className="w-full px-3 py-2 text-sm bg-white border border-[#DCD8CE] rounded-lg focus:outline-none focus:border-[#D6B26E]"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="profile-timezone"
+                className="block text-xs font-medium text-[#344563] mb-1.5"
+              >
+                Home Timezone (for Dual-Timezone Evidence Stamps)
+              </label>
+              <select
+                id="profile-timezone"
+                value={timezone}
+                onChange={(e) => setTimezone(e.target.value)}
+                className="w-full px-3 py-2 text-sm bg-white border border-[#DCD8CE] rounded-lg focus:outline-none focus:border-[#D6B26E]"
+              >
+                {!GLOBAL_TIMEZONES.some((tz) => tz.id === timezone) && timezone && (
+                  <option value={timezone}>{timezone}</option>
+                )}
+                {GLOBAL_TIMEZONES.map((tz) => (
+                  <option key={tz.id} value={tz.id}>
+                    {tz.label}
+                  </option>
+                ))}
+              </select>
             </div>
 
             <div>
@@ -499,6 +551,13 @@ export const UserProfilePage: React.FC<UserProfilePageProps> = ({
             <div className="flex items-center justify-between gap-2">
               <span className="text-[#6B778C]">Language</span>
               <span className="font-medium text-[#0F1E36]">{preferredLanguage || 'English'}</span>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[#6B778C]">Country &amp; Timezone</span>
+              <span className="font-mono text-[11px] text-[#0F1E36] truncate">
+                {country ? `${country} · ` : ''}
+                {timezone}
+              </span>
             </div>
           </div>
 

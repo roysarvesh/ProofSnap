@@ -179,15 +179,18 @@ export async function generateInsuranceClaimPdfDossier(params: {
     ];
 
     for (const [k1, v1, k2, v2] of rows) {
-      doc.fillColor(MUTED).font('Helvetica').fontSize(8.2).text(k1, 46, y, { width: 95 });
-      doc.fillColor(NAVY).font('Helvetica-Bold').fontSize(8.5).text(v1, 142, y, { width: 165 });
-      doc.fillColor(MUTED).font('Helvetica').fontSize(8.2).text(k2, 320, y, { width: 100 });
+      const rowStartY = y;
+      doc.fillColor(MUTED).font('Helvetica').fontSize(9.2).text(k1, 46, rowStartY, { width: 92 });
+      doc.fillColor(NAVY).font('Helvetica-Bold').fontSize(9.5).text(v1, 140, rowStartY, { width: 168 });
+      const leftBottom = doc.y;
+      doc.fillColor(MUTED).font('Helvetica').fontSize(9.2).text(k2, 316, rowStartY, { width: 102 });
       doc
         .fillColor(k2 === 'Triage Verdict' ? triageColor : NAVY)
         .font('Helvetica-Bold')
-        .fontSize(8.5)
-        .text(v2, 422, y, { width: 145 });
-      y += 15;
+        .fontSize(9.5)
+        .text(v2, 420, rowStartY, { width: 146 });
+      const rightBottom = doc.y;
+      y = Math.max(leftBottom, rightBottom) + 6;
     }
 
     y += 8;
@@ -198,7 +201,7 @@ export async function generateInsuranceClaimPdfDossier(params: {
     doc
       .fillColor(NAVY)
       .font('Helvetica-Bold')
-      .fontSize(11)
+      .fontSize(12)
       .text('2. Four-Pillar Forensic Verification Signals', 46, y);
     y += 18;
 
@@ -224,11 +227,12 @@ export async function generateInsuranceClaimPdfDossier(params: {
         ],
       ];
       for (const [label, val] of pillars) {
-        doc.fillColor(NAVY).font('Helvetica-Bold').fontSize(8.5).text(label, 46, y, { width: 165 });
-        doc.fillColor(SLATE).font('Helvetica').fontSize(8.5).text(val, 212, y, {
-          width: doc.page.width - 258,
+        const pStartY = y;
+        doc.fillColor(NAVY).font('Helvetica-Bold').fontSize(9.2).text(label, 46, pStartY, { width: 168 });
+        doc.fillColor(SLATE).font('Helvetica').fontSize(9.2).text(val, 216, pStartY, {
+          width: doc.page.width - 262,
         });
-        y += 17;
+        y = Math.max(pStartY + 16, doc.y + 6);
       }
     }
 
@@ -294,57 +298,73 @@ export async function generateInsuranceClaimPdfDossier(params: {
     y += imgHeight + 34;
 
     // 4. Objective Engine Findings & Adjuster Decision
+    if (y > 620) {
+      doc.addPage();
+      y = 50;
+    }
     doc
       .fillColor(NAVY)
       .font('Helvetica-Bold')
-      .fontSize(11)
+      .fontSize(12)
       .text('4. Objective Forensic Findings & Adjuster Record', 46, y);
-    y += 16;
+    y += 18;
 
     for (const line of (sig?.engineFindings || []).slice(0, 7)) {
+      if (y > 685) {
+        doc.addPage();
+        y = 50;
+      }
       doc
         .fillColor(SLATE)
         .font('Helvetica')
-        .fontSize(8.2)
-        .text(`• ${line}`, 50, y, { width: doc.page.width - 96 });
-      y = doc.y + 4;
+        .fontSize(9.5)
+        .text(`• ${line}`, 50, y, { width: doc.page.width - 96, lineGap: 2 });
+      y = doc.y + 5;
     }
 
     if (claim.adjusterDecision) {
+      if (y > 660) {
+        doc.addPage();
+        y = 50;
+      }
       y += 6;
       doc
         .fillColor(NAVY)
         .font('Helvetica-Bold')
-        .fontSize(9)
+        .fontSize(10)
         .text(
           `Adjuster Decision: ${claim.adjusterDecision.decision.toUpperCase()}  |  Approved Payout: ${fmtAmt(claim.adjusterDecision.approvedPayout)}`,
           46,
           y,
+          { width: doc.page.width - 92 },
         );
-      y += 13;
+      y = doc.y + 5;
       doc
         .fillColor(SLATE)
         .font('Helvetica')
-        .fontSize(8.2)
+        .fontSize(9.2)
         .text(
           `Rationale: ${claim.adjusterDecision.rationale} (Recorded by ${claim.adjusterDecision.decidedByName} at ${claim.adjusterDecision.decidedAt})`,
           46,
           y,
-          { width: doc.page.width - 92 },
+          { width: doc.page.width - 92, lineGap: 2 },
         );
-      y = doc.y + 8;
+      y = doc.y + 10;
     }
 
-    // Footer Advisory Disclosure
+    // Footer Advisory Disclosure (never collides with findings above)
+    if (y > doc.page.height - 80) {
+      doc.addPage();
+    }
     doc
       .fillColor(MUTED)
       .font('Helvetica')
-      .fontSize(7.3)
+      .fontSize(8.5)
       .text(
         'Advisory Notice: ProofSnap forensic scores report objective metadata, provenance credential, pixel consistency, and structural SSIM signals to assist human claim adjusters and SIU teams. Absence of detected editing indicators does not constitute absolute proof of authenticity.',
         46,
-        doc.page.height - 54,
-        { width: doc.page.width - 92 },
+        doc.page.height - 64,
+        { width: doc.page.width - 92, lineGap: 1.5 },
       );
   }, `ProofSnap Insurance Verification Dossier ${claim.policyNumber}`);
 

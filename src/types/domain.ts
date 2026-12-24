@@ -51,6 +51,61 @@ export interface DiffRegion {
   label?: string;
 }
 
+export interface CvSubAgentTrace {
+  id:
+    | 'geometry_alignment'
+    | 'photometric_norm'
+    | 'structural_ssim_diff'
+    | 'region_clusterer'
+    | 'forensic_integrity_gate'
+    | 'policy_wear_classifier';
+  name: string;
+  status: 'pass' | 'warn' | 'flag';
+  durationMs: number;
+  metric: string;
+  detail: string;
+}
+
+export type SupportedCurrency =
+  | 'USD'
+  | 'EUR'
+  | 'GBP'
+  | 'INR'
+  | 'AED'
+  | 'SGD'
+  | 'AUD'
+  | 'CAD';
+
+export const SUPPORTED_CURRENCIES: Array<{
+  code: SupportedCurrency;
+  symbol: string;
+  label: string;
+  region: string;
+  locale: string;
+}> = [
+  { code: 'USD', symbol: '$', label: 'USD — US Dollar', region: 'United States / Global', locale: 'en-US' },
+  { code: 'EUR', symbol: '€', label: 'EUR — Euro', region: 'European Union (SEPA)', locale: 'de-DE' },
+  { code: 'GBP', symbol: '£', label: 'GBP — British Pound', region: 'United Kingdom', locale: 'en-GB' },
+  { code: 'INR', symbol: '₹', label: 'INR — Indian Rupee', region: 'India (UPI / IMPS)', locale: 'en-IN' },
+  { code: 'AED', symbol: 'AED ', label: 'AED — UAE Dirham', region: 'United Arab Emirates', locale: 'en-AE' },
+  { code: 'SGD', symbol: 'S$', label: 'SGD — Singapore Dollar', region: 'Singapore', locale: 'en-SG' },
+  { code: 'AUD', symbol: 'A$', label: 'AUD — Australian Dollar', region: 'Australia', locale: 'en-AU' },
+  { code: 'CAD', symbol: 'C$', label: 'CAD — Canadian Dollar', region: 'Canada', locale: 'en-CA' },
+];
+
+export const GLOBAL_TIMEZONES: Array<{ id: string; label: string }> = [
+  { id: 'UTC', label: 'UTC (Coordinated Universal Time)' },
+  { id: 'America/New_York', label: 'New York / Toronto (EST/EDT)' },
+  { id: 'America/Los_Angeles', label: 'San Francisco / Los Angeles (PST/PDT)' },
+  { id: 'Europe/London', label: 'London / Dublin (GMT/BST)' },
+  { id: 'Europe/Berlin', label: 'Berlin / Paris / Amsterdam (CET/CEST)' },
+  { id: 'Asia/Dubai', label: 'Dubai / Abu Dhabi (GST)' },
+  { id: 'Asia/Kolkata', label: 'Mumbai / Bengaluru / Delhi (IST)' },
+  { id: 'Asia/Singapore', label: 'Singapore / Hong Kong (SGT)' },
+  { id: 'Asia/Tokyo', label: 'Tokyo / Seoul (JST)' },
+  { id: 'Australia/Sydney', label: 'Sydney / Melbourne (AEST/AEDT)' },
+];
+
 export interface UserProfile {
   uid: string;
   email: string;
@@ -59,6 +114,8 @@ export interface UserProfile {
   organization?: string;
   phone?: string;
   city?: string;
+  country?: string;
+  timezone?: string;
   preferredLanguage?: string;
   supportChannelPreference?: 'email' | 'phone' | 'both';
   createdAt?: unknown;
@@ -110,6 +167,13 @@ export interface ImageTrustAssessment {
     generatorMetadataSignatures: string[];
     watermarkIndicators: string[];
     syntheticVisualCues: string[];
+    aiSynthesisScore?: number;
+    mlFeatureSignals?: {
+      highFreqEnergyRatio: number;
+      flatPatchNoiseFloor: number;
+      chromaCorrelation: number;
+      generativeDimensionPrior: boolean;
+    };
   };
   manipulationIndicators: {
     elaAnomalyScore: number;
@@ -133,30 +197,51 @@ export interface ImageTrustAssessment {
 
 export const TRUST_CATEGORY_META: Record<
   TrustCategory,
-  { label: string; tone: 'emerald' | 'amber' | 'crimson' | 'slate'; description: string }
+  {
+    label: string;
+    plainTitle: string;
+    plainSummary: string;
+    tone: 'emerald' | 'amber' | 'crimson' | 'slate';
+    description: string;
+  }
 > = {
   VERIFIED_PROVENANCE: {
     label: 'Verified Provenance',
+    plainTitle: 'Authentic Original Capture',
+    plainSummary:
+      'Original camera signature verified — no signs of post-capture tampering or synthetic generation.',
     tone: 'emerald',
     description: 'A supported provenance credential (e.g., C2PA Content Credentials) was detected and structurally validated.',
   },
   INDICATORS_DETECTED: {
     label: 'Indicators Detected',
+    plainTitle: 'Possible Edit Detected — Manual Check Needed',
+    plainSummary:
+      'This photo shows signs of editing software or altered pixel structure. Review the original file before relying on it.',
     tone: 'amber',
     description: 'Metadata, credentials, or pixel forensic indicators suggest possible synthetic generation or post-capture editing.',
   },
   NO_KNOWN_INDICATORS: {
     label: 'No Known Indicators',
+    plainTitle: 'Clean Photo — No Edits Detected',
+    plainSummary:
+      'No editing or AI-generation cues were found. Standard camera capture with sealed upload timestamp.',
     tone: 'slate',
     description: 'No supported AI-generation or editing indicators were detected. Absence of indicators does not prove authenticity.',
   },
   INSUFFICIENT_INFORMATION: {
     label: 'Insufficient Information',
+    plainTitle: 'Low Detail — Retake Recommended',
+    plainSummary:
+      'Heavy compression or missing camera data limits verification. Retaking inside the ProofSnap camera improves trust.',
     tone: 'slate',
     description: 'Low resolution, heavy compression, or missing signal prevents a reliable forensic assessment.',
   },
   MANUAL_REVIEW_REQUIRED: {
     label: 'Manual Review Required',
+    plainTitle: 'High Risk — Human Verification Required',
+    plainSummary:
+      'Conflicting timestamps or strong editing cues were detected. Escalate for human inspection before settling funds.',
     tone: 'crimson',
     description: 'Conflicting metadata, strong editing cues, or suspicious evidence characteristics require human inspection.',
   },
@@ -168,6 +253,9 @@ export interface Property {
   name: string;
   address: string;
   unitNumber?: string;
+  country?: string;
+  timezone?: string;
+  defaultCurrency?: SupportedCurrency;
   propertyType: PropertyType;
   bhkLabel?: string;
   occupancyStatus?: 'Occupied' | 'Vacant' | 'Inspection Pending';
@@ -285,6 +373,7 @@ export interface VisualFinding {
   ssimScore: number;
   alignmentStatus: 'aligned' | 'shifted' | 'unalignable';
   regions?: DiffRegion[];
+  cvSubAgents?: CvSubAgentTrace[];
   auditStatus: 'pass' | 'flagged' | 'fail';
   auditNotes?: string;
   reviewStatus: 'pending' | 'accepted' | 'disputed' | 'resolved';
@@ -558,7 +647,7 @@ export interface SecurityDepositLedger {
   tenantId?: string;
   tenantName?: string;
   leaseReference: string;
-  currency: 'INR' | 'USD' | 'GBP';
+  currency: SupportedCurrency;
   monthlyRent: number;
   demandedAmount: number;
   custodyType: DepositCustodyType;
@@ -797,7 +886,7 @@ export interface InsuranceClaimCase {
   policyholderName: string;
   perilType: InsurancePerilType;
   claimStage: InsuranceClaimStage;
-  currency: 'INR' | 'USD' | 'GBP';
+  currency: SupportedCurrency;
   coverageLimit: number;
   deductibleAmount: number;
   claimedAmount: number;
@@ -890,7 +979,12 @@ export function computeInsurancePortfolioStats(claims: InsuranceClaimCase[]) {
 // Rent Payments, Owner-to-Tenant Money Returns & Payout Accounts
 // (UPI ID + Masked Bank Account & IFSC for Both Tenant and Landowner)
 // ------------------------------------------------------------------
-export type PayoutPreferredRail = 'upi' | 'bank_transfer';
+export type PayoutPreferredRail =
+  | 'stripe'
+  | 'upi'
+  | 'bank_transfer'
+  | 'iban_sepa'
+  | 'swift_wire';
 export type BankAccountType = 'savings' | 'current';
 
 export interface PayoutAccount {
@@ -906,6 +1000,11 @@ export interface PayoutAccount {
   accountNumberMasked?: string;
   accountLast4?: string;
   ifscCode?: string;
+  ibanMasked?: string;
+  swiftBic?: string;
+  routingNumber?: string;
+  countryCode?: string;
+  currency?: SupportedCurrency;
   accountType?: BankAccountType;
   preferredMethod: PayoutPreferredRail;
   verified: boolean;
@@ -934,11 +1033,14 @@ export type RentTransactionStatus =
   | 'returned';
 
 export type RentPaymentRail =
+  | 'stripe'
   | 'upi'
   | 'upi_qr'
   | 'credit_card'
   | 'debit_card'
   | 'bank_transfer'
+  | 'iban_sepa'
+  | 'swift_wire'
   | 'imps_neft';
 
 export interface RentTransaction {
@@ -953,7 +1055,7 @@ export interface RentTransaction {
   payerName: string;
   payeeUid?: string;
   payeeName: string;
-  currency: 'INR' | 'USD' | 'GBP';
+  currency: SupportedCurrency;
   amountDue: number;
   amountPaid: number;
   lateFee: number;
@@ -1091,6 +1193,7 @@ export type SupportNavTarget =
   | 'inspections'
   | 'rent'
   | 'deposits'
+  | 'cfo'
   | 'claims'
   | 'timeline'
   | 'comparisons'
@@ -1233,6 +1336,11 @@ export const SUPPORT_CATEGORIES: SupportCategoryDefinition[] = [
         label: 'Owner returning money to tenant',
         prompt: 'How does a landowner send a rent refund or advance return back to a tenant?',
       },
+      {
+        id: 'rent_cfo',
+        label: 'Use the Agentic CFO & Stripe telemetry',
+        prompt: 'How does the Agentic CFO analyze my Stripe payments, cashflow forecast, and Stripe products?',
+      },
     ],
   },
   {
@@ -1330,6 +1438,8 @@ export interface SupportAgentReply {
   suggestedNavLabel?: string;
   followUpSuggestions: string[];
   modelUsed: string;
+  responseTimeMs?: number;
+  engineTier?: 'instant_local' | 'server_fast_path' | 'gemini_llm';
 }
 
 export interface SupportChatTurn {
@@ -1345,6 +1455,8 @@ export interface SupportChatTurn {
   suggestedNavLabel?: string;
   followUpSuggestions?: string[];
   registeredCase?: SupportCase;
+  responseTimeMs?: number;
+  engineTier?: 'instant_local' | 'server_fast_path' | 'gemini_llm';
 }
 
 export const MASCOT_RATING_META: Record<

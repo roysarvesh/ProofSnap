@@ -27,6 +27,7 @@ import {
   computeRentPortfolioStats,
   RENT_CATEGORY_META,
   RENT_STATUS_META,
+  SUPPORTED_CURRENCIES,
   type BankAccountType,
   type PayoutAccount,
   type PayoutPreferredRail,
@@ -35,9 +36,10 @@ import {
   type RentTransaction,
   type RentTransactionCategory,
   type RentTransactionDirection,
+  type SupportedCurrency,
   type UserProfile,
 } from '../types/domain';
-import { formatTimestamp } from '../utils/format';
+import { formatMoney, formatTimestamp } from '../utils/format';
 
 const TONE_BADGE_STYLES: Record<'emerald' | 'amber' | 'crimson' | 'slate', string> = {
   emerald: 'bg-[#157F56]/15 text-[#157F56] border-[#157F56]/30',
@@ -70,6 +72,11 @@ interface RentPayoutsPageProps {
     bankName?: string;
     accountNumber?: string;
     ifscCode?: string;
+    ibanNumber?: string;
+    swiftBic?: string;
+    routingNumber?: string;
+    countryCode?: string;
+    currency?: SupportedCurrency;
     accountType?: BankAccountType;
     preferredMethod: PayoutPreferredRail;
   }) => Promise<void>;
@@ -78,7 +85,7 @@ interface RentPayoutsPageProps {
     direction: RentTransactionDirection;
     category: RentTransactionCategory;
     billingPeriod: string;
-    currency: 'INR' | 'USD' | 'GBP';
+    currency: SupportedCurrency;
     amountDue: number;
     lateFee?: number;
     dueDate?: string;
@@ -100,11 +107,6 @@ interface RentPayoutsPageProps {
 }
 
 type LedgerFilter = 'all' | 'tenant_to_owner' | 'owner_to_tenant' | 'action_needed';
-
-function formatMoney(amount: number, currency: 'INR' | 'USD' | 'GBP' = 'INR'): string {
-  const symbol = currency === 'USD' ? '$' : currency === 'GBP' ? '£' : '₹';
-  return `${symbol}${Math.round(amount).toLocaleString('en-IN')}`;
-}
 
 export const RentPayoutsPage: React.FC<RentPayoutsPageProps> = ({
   profile,
@@ -140,7 +142,7 @@ export const RentPayoutsPage: React.FC<RentPayoutsPageProps> = ({
   const [notice, setNotice] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
-  // Payout Account Form State
+  // Payout Account Form State (Global Cross-Border + Domestic Rails)
   const defaultPropertyId = properties[0]?.id || '';
   const [acctPropertyId, setAcctPropertyId] = useState(defaultPropertyId);
   const [acctHolderName, setAcctHolderName] = useState(profile.displayName || '');
@@ -148,17 +150,27 @@ export const RentPayoutsPage: React.FC<RentPayoutsPageProps> = ({
   const [acctBankName, setAcctBankName] = useState('');
   const [acctNumber, setAcctNumber] = useState('');
   const [acctIfsc, setAcctIfsc] = useState('');
+  const [acctIban, setAcctIban] = useState('');
+  const [acctSwiftBic, setAcctSwiftBic] = useState('');
+  const [acctRouting, setAcctRouting] = useState('');
+  const [acctCountryCode, setAcctCountryCode] = useState('IN');
+  const [acctCurrency, setAcctCurrency] = useState<SupportedCurrency>(
+    properties[0]?.defaultCurrency || 'USD',
+  );
   const [acctType, setAcctType] = useState<BankAccountType>('savings');
-  const [acctPreferred, setAcctPreferred] = useState<PayoutPreferredRail>('upi');
+  const [acctPreferred, setAcctPreferred] = useState<PayoutPreferredRail>('stripe');
 
   // Create Rent / Owner Return Form State
   const [txPropertyId, setTxPropertyId] = useState(defaultPropertyId);
   const [txCategory, setTxCategory] = useState<RentTransactionCategory>('monthly_rent');
+  const [txCurrency, setTxCurrency] = useState<SupportedCurrency>(
+    properties[0]?.defaultCurrency || 'INR',
+  );
   const [txPeriod, setTxPeriod] = useState('Jan 2027');
   const [txAmount, setTxAmount] = useState('42000');
   const [txLateFee, setTxLateFee] = useState('0');
   const [txDueDate, setTxDueDate] = useState('2027-01-05');
-  const [txMethod, setTxMethod] = useState<RentPaymentRail>('upi');
+  const [txMethod, setTxMethod] = useState<RentPaymentRail>('stripe');
   const [txUtr, setTxUtr] = useState('');
   const [txNotes, setTxNotes] = useState('');
 
@@ -236,6 +248,7 @@ export const RentPayoutsPage: React.FC<RentPayoutsPageProps> = ({
 
   const openMyPayoutEditor = (propId?: string) => {
     const targetPropId = propId || activeRailPropertyId || properties[0]?.id || '';
+    const prop = propById.get(targetPropId);
     const existing = payoutAccounts.find(
       (a) => a.propertyId === targetPropId && a.userId === profile.uid,
     );
@@ -245,15 +258,22 @@ export const RentPayoutsPage: React.FC<RentPayoutsPageProps> = ({
     setAcctBankName(existing?.bankName || '');
     setAcctNumber('');
     setAcctIfsc(existing?.ifscCode || '');
+    setAcctIban('');
+    setAcctSwiftBic(existing?.swiftBic || '');
+    setAcctRouting(existing?.routingNumber || '');
+    setAcctCountryCode(existing?.countryCode || 'IN');
+    setAcctCurrency(existing?.currency || prop?.defaultCurrency || 'USD');
     setAcctType(existing?.accountType || 'savings');
-    setAcctPreferred(existing?.preferredMethod || 'upi');
+    setAcctPreferred(existing?.preferredMethod || 'stripe');
     setError(null);
     setShowPayoutDrawer(true);
   };
 
   const openCreateForm = (mode: 'rent_bill' | 'owner_return' | 'direct_pay') => {
     const targetPropId = activeRailPropertyId || properties[0]?.id || '';
+    const prop = propById.get(targetPropId);
     setTxPropertyId(targetPropId);
+    setTxCurrency(prop?.defaultCurrency || 'INR');
     setCreateMode(mode);
     setError(null);
     if (mode === 'owner_return') {
@@ -305,11 +325,16 @@ export const RentPayoutsPage: React.FC<RentPayoutsPageProps> = ({
         bankName: acctBankName.trim() || undefined,
         accountNumber: acctNumber.trim() || undefined,
         ifscCode: acctIfsc.trim().toUpperCase() || undefined,
+        ibanNumber: acctIban.trim().toUpperCase() || undefined,
+        swiftBic: acctSwiftBic.trim().toUpperCase() || undefined,
+        routingNumber: acctRouting.trim() || undefined,
+        countryCode: acctCountryCode.trim().toUpperCase() || undefined,
+        currency: acctCurrency,
         accountType: acctType,
         preferredMethod: acctPreferred,
       });
       setShowPayoutDrawer(false);
-      setNotice('Verified UPI / Bank payout details saved and masked securely.');
+      setNotice('Verified global payout rail (Stripe / IBAN / SWIFT / UPI / Bank) saved and masked securely.');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to save payout details.');
     } finally {
@@ -336,7 +361,7 @@ export const RentPayoutsPage: React.FC<RentPayoutsPageProps> = ({
         direction,
         category: txCategory,
         billingPeriod: txPeriod.trim(),
-        currency: 'INR',
+        currency: txCurrency,
         amountDue: numericAmount,
         lateFee: Math.max(0, Number(txLateFee) || 0),
         dueDate: createMode === 'rent_bill' ? txDueDate : undefined,
@@ -759,6 +784,19 @@ export const RentPayoutsPage: React.FC<RentPayoutsPageProps> = ({
                       </button>
                     </div>
                   )}
+                  {ownerPayoutAccount.ibanMasked && (
+                    <div className="flex items-center justify-between gap-2 p-2.5 rounded-lg border" style={{ borderColor: 'var(--ps-border)' }}>
+                      <div className="min-w-0">
+                        <p className="font-mono text-[11px]" style={{ color: 'var(--ps-ink)' }}>
+                          IBAN: {ownerPayoutAccount.ibanMasked}
+                        </p>
+                        <p className="text-[11px] font-mono" style={{ color: 'var(--ps-ink-muted)' }}>
+                          {ownerPayoutAccount.swiftBic ? `SWIFT/BIC: ${ownerPayoutAccount.swiftBic}` : 'SEPA / Wire'}
+                          {ownerPayoutAccount.currency ? ` · ${ownerPayoutAccount.currency}` : ''}
+                        </p>
+                      </div>
+                    </div>
+                  )}
                   {ownerPayoutAccount.accountNumberMasked && (
                     <div className="flex items-center justify-between gap-2 p-2.5 rounded-lg border" style={{ borderColor: 'var(--ps-border)' }}>
                       <div className="min-w-0">
@@ -767,7 +805,10 @@ export const RentPayoutsPage: React.FC<RentPayoutsPageProps> = ({
                           <span className="font-mono">{ownerPayoutAccount.accountNumberMasked}</span>
                         </p>
                         <p className="text-[11px] font-mono" style={{ color: 'var(--ps-ink-muted)' }}>
-                          IFSC: {ownerPayoutAccount.ifscCode} ·{' '}
+                          {ownerPayoutAccount.ifscCode ? `IFSC: ${ownerPayoutAccount.ifscCode}` : ''}
+                          {ownerPayoutAccount.routingNumber ? `Routing: ${ownerPayoutAccount.routingNumber}` : ''}
+                          {ownerPayoutAccount.swiftBic && !ownerPayoutAccount.ibanMasked ? ` · SWIFT: ${ownerPayoutAccount.swiftBic}` : ''}
+                          {' · '}
                           {(ownerPayoutAccount.accountType || 'savings').toUpperCase()}
                         </p>
                       </div>
@@ -776,7 +817,7 @@ export const RentPayoutsPage: React.FC<RentPayoutsPageProps> = ({
                         onClick={() =>
                           copyText(
                             'owner-bank',
-                            `${ownerPayoutAccount.accountHolderName} | ${ownerPayoutAccount.bankName} | ${ownerPayoutAccount.accountNumberMasked} | IFSC: ${ownerPayoutAccount.ifscCode}`,
+                            `${ownerPayoutAccount.accountHolderName} | ${ownerPayoutAccount.bankName} | ${ownerPayoutAccount.accountNumberMasked} | ${ownerPayoutAccount.ifscCode || ownerPayoutAccount.swiftBic || ownerPayoutAccount.routingNumber || ''}`,
                             'Owner Bank Summary',
                           )
                         }
@@ -853,6 +894,19 @@ export const RentPayoutsPage: React.FC<RentPayoutsPageProps> = ({
                       </button>
                     </div>
                   )}
+                  {tenantPayoutAccount.ibanMasked && (
+                    <div className="flex items-center justify-between gap-2 p-2.5 rounded-lg border" style={{ borderColor: 'var(--ps-border)' }}>
+                      <div className="min-w-0">
+                        <p className="font-mono text-[11px]" style={{ color: 'var(--ps-ink)' }}>
+                          IBAN: {tenantPayoutAccount.ibanMasked}
+                        </p>
+                        <p className="text-[11px] font-mono" style={{ color: 'var(--ps-ink-muted)' }}>
+                          {tenantPayoutAccount.swiftBic ? `SWIFT/BIC: ${tenantPayoutAccount.swiftBic}` : 'SEPA / Wire'}
+                          {tenantPayoutAccount.currency ? ` · ${tenantPayoutAccount.currency}` : ''}
+                        </p>
+                      </div>
+                    </div>
+                  )}
                   {tenantPayoutAccount.accountNumberMasked && (
                     <div className="flex items-center justify-between gap-2 p-2.5 rounded-lg border" style={{ borderColor: 'var(--ps-border)' }}>
                       <div className="min-w-0">
@@ -861,7 +915,10 @@ export const RentPayoutsPage: React.FC<RentPayoutsPageProps> = ({
                           <span className="font-mono">{tenantPayoutAccount.accountNumberMasked}</span>
                         </p>
                         <p className="text-[11px] font-mono" style={{ color: 'var(--ps-ink-muted)' }}>
-                          IFSC: {tenantPayoutAccount.ifscCode} ·{' '}
+                          {tenantPayoutAccount.ifscCode ? `IFSC: ${tenantPayoutAccount.ifscCode}` : ''}
+                          {tenantPayoutAccount.routingNumber ? `Routing: ${tenantPayoutAccount.routingNumber}` : ''}
+                          {tenantPayoutAccount.swiftBic && !tenantPayoutAccount.ibanMasked ? ` · SWIFT: ${tenantPayoutAccount.swiftBic}` : ''}
+                          {' · '}
                           {(tenantPayoutAccount.accountType || 'savings').toUpperCase()}
                         </p>
                       </div>
@@ -870,7 +927,7 @@ export const RentPayoutsPage: React.FC<RentPayoutsPageProps> = ({
                         onClick={() =>
                           copyText(
                             'tenant-bank',
-                            `${tenantPayoutAccount.accountHolderName} | ${tenantPayoutAccount.bankName} | ${tenantPayoutAccount.accountNumberMasked} | IFSC: ${tenantPayoutAccount.ifscCode}`,
+                            `${tenantPayoutAccount.accountHolderName} | ${tenantPayoutAccount.bankName} | ${tenantPayoutAccount.accountNumberMasked} | ${tenantPayoutAccount.ifscCode || tenantPayoutAccount.swiftBic || tenantPayoutAccount.routingNumber || ''}`,
                             'Tenant Bank Summary',
                           )
                         }
@@ -1024,7 +1081,7 @@ export const RentPayoutsPage: React.FC<RentPayoutsPageProps> = ({
 
             <label className="block space-y-1">
               <span className="text-[11px] font-medium" style={{ color: 'var(--ps-ink-secondary)' }}>
-                IFSC Code (11 characters)
+                IFSC Code (India — optional)
               </span>
               <input
                 type="text"
@@ -1040,27 +1097,124 @@ export const RentPayoutsPage: React.FC<RentPayoutsPageProps> = ({
                 }}
               />
             </label>
+
+            <label className="block space-y-1">
+              <span className="text-[11px] font-medium" style={{ color: 'var(--ps-ink-secondary)' }}>
+                IBAN (Europe / UK / UAE — masked on save)
+              </span>
+              <input
+                type="text"
+                value={acctIban}
+                onChange={(e) => setAcctIban(e.target.value.toUpperCase())}
+                placeholder="e.g. GB29 NWBK 6016 1331 9268 19"
+                className="w-full px-3 py-2 text-xs font-mono uppercase rounded-lg border"
+                style={{
+                  backgroundColor: 'var(--ps-surface-2)',
+                  borderColor: 'var(--ps-border-strong)',
+                  color: 'var(--ps-ink)',
+                }}
+              />
+            </label>
+
+            <label className="block space-y-1">
+              <span className="text-[11px] font-medium" style={{ color: 'var(--ps-ink-secondary)' }}>
+                SWIFT / BIC (International Wire)
+              </span>
+              <input
+                type="text"
+                value={acctSwiftBic}
+                onChange={(e) => setAcctSwiftBic(e.target.value.toUpperCase())}
+                maxLength={11}
+                placeholder="e.g. BARCGB22"
+                className="w-full px-3 py-2 text-xs font-mono uppercase rounded-lg border"
+                style={{
+                  backgroundColor: 'var(--ps-surface-2)',
+                  borderColor: 'var(--ps-border-strong)',
+                  color: 'var(--ps-ink)',
+                }}
+              />
+            </label>
+
+            <label className="block space-y-1">
+              <span className="text-[11px] font-medium" style={{ color: 'var(--ps-ink-secondary)' }}>
+                Routing / Sort Code / BSB (US / UK / AU)
+              </span>
+              <input
+                type="text"
+                value={acctRouting}
+                onChange={(e) => setAcctRouting(e.target.value)}
+                placeholder="e.g. 021000021 or 60-16-13"
+                className="w-full px-3 py-2 text-xs font-mono rounded-lg border"
+                style={{
+                  backgroundColor: 'var(--ps-surface-2)',
+                  borderColor: 'var(--ps-border-strong)',
+                  color: 'var(--ps-ink)',
+                }}
+              />
+            </label>
+
+            <label className="block space-y-1">
+              <span className="text-[11px] font-medium" style={{ color: 'var(--ps-ink-secondary)' }}>
+                Settlement Currency
+              </span>
+              <select
+                value={acctCurrency}
+                onChange={(e) => setAcctCurrency(e.target.value as SupportedCurrency)}
+                className="w-full px-3 py-2 text-xs rounded-lg border"
+                style={{
+                  backgroundColor: 'var(--ps-surface-2)',
+                  borderColor: 'var(--ps-border-strong)',
+                  color: 'var(--ps-ink)',
+                }}
+              >
+                {SUPPORTED_CURRENCIES.map((c) => (
+                  <option key={c.code} value={c.code}>
+                    {c.code} ({c.symbol}) — {c.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="block space-y-1">
+              <span className="text-[11px] font-medium" style={{ color: 'var(--ps-ink-secondary)' }}>
+                Country Code (ISO 2-letter)
+              </span>
+              <input
+                type="text"
+                value={acctCountryCode}
+                onChange={(e) => setAcctCountryCode(e.target.value.toUpperCase().slice(0, 2))}
+                maxLength={2}
+                placeholder="US, GB, DE, AE, SG, IN"
+                className="w-full px-3 py-2 text-xs font-mono uppercase rounded-lg border"
+                style={{
+                  backgroundColor: 'var(--ps-surface-2)',
+                  borderColor: 'var(--ps-border-strong)',
+                  color: 'var(--ps-ink)',
+                }}
+              />
+            </label>
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-            <div className="flex flex-wrap items-center gap-4 text-xs">
-              <label className="inline-flex items-center gap-1.5 cursor-pointer" style={{ color: 'var(--ps-ink-secondary)' }}>
-                <input
-                  type="radio"
-                  name="prefMethod"
-                  checked={acctPreferred === 'upi'}
-                  onChange={() => setAcctPreferred('upi')}
-                />
-                <span>Prefer UPI</span>
-              </label>
-              <label className="inline-flex items-center gap-1.5 cursor-pointer" style={{ color: 'var(--ps-ink-secondary)' }}>
-                <input
-                  type="radio"
-                  name="prefMethod"
-                  checked={acctPreferred === 'bank_transfer'}
-                  onChange={() => setAcctPreferred('bank_transfer')}
-                />
-                <span>Prefer Bank Transfer</span>
+            <div className="flex flex-wrap items-center gap-3 text-xs">
+              <label className="inline-flex items-center gap-1.5" style={{ color: 'var(--ps-ink-secondary)' }}>
+                <span>Preferred Rail:</span>
+                <select
+                  value={acctPreferred}
+                  onChange={(e) => setAcctPreferred(e.target.value as PayoutPreferredRail)}
+                  className="px-2.5 py-1 text-xs rounded-md border"
+                  style={{
+                    backgroundColor: 'var(--ps-surface-2)',
+                    borderColor: 'var(--ps-border-strong)',
+                    color: 'var(--ps-ink)',
+                  }}
+                >
+                  <option value="stripe">Stripe Global</option>
+                  <option value="iban_sepa">IBAN / SEPA</option>
+                  <option value="swift_wire">SWIFT International Wire</option>
+                  <option value="upi">UPI (India)</option>
+                  <option value="bank_transfer">Domestic Bank Transfer</option>
+                </select>
               </label>
               <select
                 value={acctType}
@@ -1073,7 +1227,7 @@ export const RentPayoutsPage: React.FC<RentPayoutsPageProps> = ({
                 }}
               >
                 <option value="savings">Savings Account</option>
-                <option value="current">Current Account</option>
+                <option value="current">Current / Checking Account</option>
               </select>
             </div>
 
@@ -1222,7 +1376,29 @@ export const RentPayoutsPage: React.FC<RentPayoutsPageProps> = ({
 
             <label className="block space-y-1">
               <span className="text-[11px] font-medium" style={{ color: 'var(--ps-ink-secondary)' }}>
-                Amount (INR)
+                Currency
+              </span>
+              <select
+                value={txCurrency}
+                onChange={(e) => setTxCurrency(e.target.value as SupportedCurrency)}
+                className="w-full px-3 py-2 text-xs rounded-lg border"
+                style={{
+                  backgroundColor: 'var(--ps-surface-2)',
+                  borderColor: 'var(--ps-border-strong)',
+                  color: 'var(--ps-ink)',
+                }}
+              >
+                {SUPPORTED_CURRENCIES.map((c) => (
+                  <option key={c.code} value={c.code}>
+                    {c.code} ({c.symbol})
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="block space-y-1">
+              <span className="text-[11px] font-medium" style={{ color: 'var(--ps-ink-secondary)' }}>
+                Amount ({txCurrency})
               </span>
               <input
                 type="number"
@@ -1291,6 +1467,9 @@ export const RentPayoutsPage: React.FC<RentPayoutsPageProps> = ({
                       color: 'var(--ps-ink)',
                     }}
                   >
+                    <option value="stripe">Stripe Global</option>
+                    <option value="iban_sepa">IBAN / SEPA Transfer</option>
+                    <option value="swift_wire">SWIFT Wire</option>
                     <option value="upi">UPI Transfer</option>
                     <option value="imps_neft">IMPS / NEFT</option>
                     <option value="bank_transfer">Bank Transfer</option>
@@ -1553,7 +1732,7 @@ export const RentPayoutsPage: React.FC<RentPayoutsPageProps> = ({
                             className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-[#D6B26E] text-[#050506] hover:bg-[#E5C689] cursor-pointer"
                           >
                             <QrCode className="w-3.5 h-3.5" />
-                            <span>Pay via QR / Card</span>
+                            <span>Pay via Stripe / QR / Card</span>
                           </button>
                           <button
                             type="button"
@@ -1807,7 +1986,7 @@ export const RentPayoutsPage: React.FC<RentPayoutsPageProps> = ({
           })}
         </div>
       )}
-      {/* PCI-Safe Payment Gateway Modal (UPI QR, Credit Card, Debit Card) */}
+      {/* PCI-Safe Global Payment Gateway Modal (Stripe, UPI QR, Credit Card, Debit Card) */}
       {gatewayTx && (
         <PaymentGatewayModal
           open={Boolean(gatewayTx)}
@@ -1819,6 +1998,7 @@ export const RentPayoutsPage: React.FC<RentPayoutsPageProps> = ({
           title={`${RENT_CATEGORY_META[gatewayTx.category].label} · ${gatewayTx.billingPeriod}`}
           payeeName={gatewayTx.payeeName}
           payeeUpiId={gatewayTx.targetUpiId || ownerPayoutAccount?.upiId}
+          customerEmail={profile.email}
           amount={gatewayTx.amountDue + gatewayTx.lateFee}
           currency={gatewayTx.currency}
           isDemoSession={isDemoSession}

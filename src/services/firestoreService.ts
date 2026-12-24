@@ -45,6 +45,7 @@ import type {
   SupportCategoryId,
   SupportFeedback,
   SupportPreferredChannel,
+  SupportedCurrency,
   UserProfile,
   UserRole,
   VisualFinding,
@@ -113,6 +114,8 @@ export async function updateUserProfile(
     role: UserRole;
     phone?: string;
     city?: string;
+    country?: string;
+    timezone?: string;
     preferredLanguage?: string;
     supportChannelPreference?: SupportPreferredChannel;
   },
@@ -126,6 +129,8 @@ export async function updateUserProfile(
       role: safeRole,
       phone: updates.phone !== undefined ? updates.phone.trim().slice(0, 32) : undefined,
       city: updates.city !== undefined ? updates.city.trim().slice(0, 100) : undefined,
+      country: updates.country !== undefined ? updates.country.trim().slice(0, 80) : undefined,
+      timezone: updates.timezone !== undefined ? updates.timezone.trim().slice(0, 64) : undefined,
       preferredLanguage:
         updates.preferredLanguage !== undefined
           ? updates.preferredLanguage.trim().slice(0, 48)
@@ -324,6 +329,9 @@ export async function createPropertyRecord(params: {
   address: string;
   unitNumber?: string;
   propertyType: PropertyType;
+  country?: string;
+  timezone?: string;
+  defaultCurrency?: SupportedCurrency;
   tenantEmail?: string;
   coverImageUrl?: string;
   isDemo?: boolean;
@@ -337,6 +345,9 @@ export async function createPropertyRecord(params: {
     address: params.address.trim().slice(0, 300),
     unitNumber: params.unitNumber?.trim().slice(0, 40) || undefined,
     propertyType: params.propertyType,
+    country: params.country?.trim().slice(0, 80) || undefined,
+    timezone: params.timezone?.trim().slice(0, 64) || undefined,
+    defaultCurrency: params.defaultCurrency || undefined,
     coverImageUrl: params.coverImageUrl || undefined,
     managerIds: [],
     tenantIds: [],
@@ -1179,7 +1190,7 @@ export async function createSecurityDepositFirestore(params: {
   actorUid: string;
   actorName: string;
   leaseReference: string;
-  currency: 'INR' | 'USD' | 'GBP';
+  currency: SupportedCurrency;
   monthlyRent: number;
   demandedAmount: number;
   custodyType: DepositCustodyType;
@@ -1254,7 +1265,7 @@ export async function createInsuranceClaimFirestore(params: {
   insurerName: string;
   policyholderName?: string;
   perilType: InsurancePerilType;
-  currency: 'INR' | 'USD' | 'GBP';
+  currency: SupportedCurrency;
   coverageLimit: number;
   deductibleAmount: number;
   claimedAmount: number;
@@ -1348,14 +1359,29 @@ export async function upsertPayoutAccountFirestore(params: {
   bankName?: string;
   accountNumber?: string;
   ifscCode?: string;
+  ibanNumber?: string;
+  swiftBic?: string;
+  routingNumber?: string;
+  countryCode?: string;
+  currency?: SupportedCurrency;
   accountType?: BankAccountType;
   preferredMethod: PayoutPreferredRail;
 }): Promise<PayoutAccount> {
   const id = params.existingId || makeId('pay');
   const masked = params.accountNumber ? maskBankAccountNumber(params.accountNumber) : null;
+  const cleanIban = params.ibanNumber?.replace(/\s+/g, '').toUpperCase() || undefined;
+  const maskedIban = cleanIban
+    ? {
+        masked: `${cleanIban.slice(0, 4)} •••• •••• ${cleanIban.slice(-4)}`,
+        last4: cleanIban.slice(-4),
+      }
+    : null;
   const cleanUpi = params.upiId?.trim() || undefined;
   const cleanBank = params.bankName?.trim() || undefined;
   const cleanIfsc = params.ifscCode?.trim().toUpperCase() || undefined;
+  const cleanSwift = params.swiftBic?.replace(/\s+/g, '').toUpperCase() || undefined;
+  const cleanRouting = params.routingNumber?.replace(/\s+/g, '') || undefined;
+  const cleanCountry = params.countryCode?.trim().toUpperCase().slice(0, 3) || undefined;
 
   try {
     if (params.existingId) {
@@ -1364,8 +1390,13 @@ export async function upsertPayoutAccountFirestore(params: {
         upiId: cleanUpi,
         bankName: cleanBank,
         accountNumberMasked: masked?.masked,
-        accountLast4: masked?.last4,
+        accountLast4: masked?.last4 || maskedIban?.last4,
         ifscCode: cleanIfsc,
+        ibanMasked: maskedIban?.masked,
+        swiftBic: cleanSwift,
+        routingNumber: cleanRouting,
+        countryCode: cleanCountry,
+        currency: params.currency,
         accountType: masked ? params.accountType || 'savings' : undefined,
         preferredMethod: params.preferredMethod,
         verified: true,
@@ -1384,8 +1415,13 @@ export async function upsertPayoutAccountFirestore(params: {
         upiId: cleanUpi,
         bankName: cleanBank,
         accountNumberMasked: masked?.masked,
-        accountLast4: masked?.last4,
+        accountLast4: masked?.last4 || maskedIban?.last4,
         ifscCode: cleanIfsc,
+        ibanMasked: maskedIban?.masked,
+        swiftBic: cleanSwift,
+        routingNumber: cleanRouting,
+        countryCode: cleanCountry,
+        currency: params.currency,
         accountType: masked ? params.accountType || 'savings' : undefined,
         preferredMethod: params.preferredMethod,
         verified: true,
@@ -1403,8 +1439,13 @@ export async function upsertPayoutAccountFirestore(params: {
       upiId: cleanUpi,
       bankName: cleanBank,
       accountNumberMasked: masked?.masked,
-      accountLast4: masked?.last4,
+      accountLast4: masked?.last4 || maskedIban?.last4,
       ifscCode: cleanIfsc,
+      ibanMasked: maskedIban?.masked,
+      swiftBic: cleanSwift,
+      routingNumber: cleanRouting,
+      countryCode: cleanCountry,
+      currency: params.currency,
       accountType: masked ? params.accountType || 'savings' : undefined,
       preferredMethod: params.preferredMethod,
       verified: true,
@@ -1419,7 +1460,7 @@ export async function upsertPayoutAccountFirestore(params: {
       action: 'PAYOUT_ACCOUNT_SAVED',
       entityType: 'payout_account',
       entityId: id,
-      summary: `Saved ${params.role} payout rail (${cleanUpi || masked?.masked || 'verified'}).`,
+      summary: `Saved ${params.role} global payout rail (${cleanUpi || maskedIban?.masked || masked?.masked || params.preferredMethod}).`,
     });
     return payload as unknown as PayoutAccount;
   } catch (error) {
@@ -1434,7 +1475,7 @@ export async function createRentTransactionFirestore(params: {
   direction: RentTransactionDirection;
   category: RentTransactionCategory;
   billingPeriod: string;
-  currency: 'INR' | 'USD' | 'GBP';
+  currency: SupportedCurrency;
   amountDue: number;
   lateFee: number;
   dueDate?: string;

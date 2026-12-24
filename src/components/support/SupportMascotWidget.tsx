@@ -30,6 +30,7 @@ import {
   sendSupportAgentMessage,
   submitSupportFeedbackApi,
 } from '../../services/apiClient';
+import { resolveSnapFastPath } from '../../services/snapFastEngine';
 import { ProofSnapMascot, type MascotMood } from './ProofSnapMascot';
 
 interface SupportMascotWidgetProps {
@@ -195,7 +196,40 @@ export const SupportMascotWidget: React.FC<SupportMascotWidgetProps> = ({
     };
     const nextHistory = [...messages, userTurn];
     setMessages(nextHistory);
+
+    // Sub-0.5ms deterministic local multilingual fast-path (zero network RTT)
+    const fast = resolveSnapFastPath(trimmed, categoryHint);
+    if (fast.hit && fast.reply) {
+      const reply = fast.reply;
+      setLastCategory(reply.matchedCategory);
+      setLastLanguage(reply.detectedLanguage || 'English');
+      const agentTurn: SupportChatTurn = {
+        id: `a_${Date.now().toString(36)}`,
+        sender: 'agent',
+        text: reply.reply,
+        timestamp: new Date().toISOString(),
+        detectedLanguage: reply.detectedLanguage,
+        matchedCategory: reply.matchedCategory,
+        categoryTitle: reply.categoryTitle,
+        requiresHumanEscalation: reply.requiresHumanEscalation,
+        suggestedNav: reply.suggestedNav,
+        suggestedNavLabel: reply.suggestedNavLabel,
+        followUpSuggestions: reply.followUpSuggestions,
+        responseTimeMs: fast.latencyMs,
+        engineTier: 'instant_local',
+      };
+      setMessages((prev) => [...prev, agentTurn]);
+      if (reply.requiresHumanEscalation || reply.matchedCategory === 'unmatched') {
+        setEscSubject(trimmed.slice(0, 110));
+        setEscDescription(trimmed);
+        setEscSummary(reply.escalationReason || 'Direct human follow-up requested.');
+        setShowEscalationForm(true);
+      }
+      return;
+    }
+
     setSending(true);
+    const reqStart = typeof performance !== 'undefined' ? performance.now() : Date.now();
 
     try {
       const reply = await sendSupportAgentMessage({
@@ -210,6 +244,12 @@ export const SupportMascotWidget: React.FC<SupportMascotWidgetProps> = ({
           preferredLanguage: profile?.preferredLanguage,
         },
       });
+      const elapsedMs = Number(
+        (
+          reply.responseTimeMs ??
+          ((typeof performance !== 'undefined' ? performance.now() : Date.now()) - reqStart)
+        ).toFixed(2),
+      );
 
       setLastCategory(reply.matchedCategory);
       setLastLanguage(reply.detectedLanguage || 'English');
@@ -226,6 +266,8 @@ export const SupportMascotWidget: React.FC<SupportMascotWidgetProps> = ({
         suggestedNav: reply.suggestedNav,
         suggestedNavLabel: reply.suggestedNavLabel,
         followUpSuggestions: reply.followUpSuggestions,
+        responseTimeMs: elapsedMs,
+        engineTier: reply.engineTier ?? 'gemini_llm',
       };
       setMessages((prev) => [...prev, agentTurn]);
 
@@ -609,11 +651,19 @@ export const SupportMascotWidget: React.FC<SupportMascotWidgetProps> = ({
                       turn.sender === 'user' ? 'items-end' : 'items-start'
                     }`}
                   >
-                    {turn.sender === 'agent' && (turn.detectedLanguage || turn.categoryTitle) && (
-                      <div className="mb-1 flex items-center gap-1.5 text-[10.5px] text-[#686871] dark:text-[#8E8B84]">
+                    {turn.sender === 'agent' && (turn.detectedLanguage || turn.categoryTitle || typeof turn.responseTimeMs === 'number') && (
+                      <div className="mb-1 flex flex-wrap items-center gap-1.5 text-[10.5px] text-[#686871] dark:text-[#8E8B84]">
                         {turn.detectedLanguage && <span>{turn.detectedLanguage}</span>}
                         {turn.detectedLanguage && turn.categoryTitle && <span aria-hidden="true">·</span>}
                         {turn.categoryTitle && <span>{turn.categoryTitle}</span>}
+                        {typeof turn.responseTimeMs === 'number' && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="font-mono tabular-nums text-[#0F7652] dark:text-[#45C494]">
+                              {turn.responseTimeMs.toFixed(2)} ms
+                            </span>
+                          </>
+                        )}
                       </div>
                     )}
 

@@ -1,9 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  ArrowUpRight,
   Check,
   CheckCircle2,
   Copy,
   CreditCard,
+  Globe,
   Landmark,
   Lock,
   QrCode,
@@ -15,12 +17,17 @@ import {
 } from 'lucide-react';
 import {
   createGatewayQrIntent,
+  createStripeCheckoutSession,
   executePaymentGatewayCheckout,
+  fetchStripeStatus,
   type GatewayCheckoutResponse,
   type GatewayQrIntentResponse,
+  type StripeStatusResponse,
 } from '../services/apiClient';
+import type { SupportedCurrency } from '../types/domain';
+import { formatMoney } from '../utils/format';
 
-export type GatewayTab = 'upi_qr' | 'credit_card' | 'debit_card';
+export type GatewayTab = 'stripe' | 'upi_qr' | 'credit_card' | 'debit_card';
 
 export interface PaymentGatewayModalProps {
   open: boolean;
@@ -32,8 +39,9 @@ export interface PaymentGatewayModalProps {
   title: string;
   payeeName: string;
   payeeUpiId?: string;
+  customerEmail?: string;
   amount: number;
-  currency: 'INR' | 'USD' | 'GBP';
+  currency: SupportedCurrency;
   isDemoSession: boolean;
   defaultTab?: GatewayTab;
   onPaymentSuccess: (receipt: GatewayCheckoutResponse) => Promise<void> | void;
@@ -81,9 +89,8 @@ const SANDBOX_CARDS: Record<
   ],
 };
 
-function formatCurrency(amount: number, currency: 'INR' | 'USD' | 'GBP'): string {
-  const sym = currency === 'USD' ? '$' : currency === 'GBP' ? '£' : '₹';
-  return `${sym}${Math.round(amount).toLocaleString('en-IN')}`;
+function formatCurrency(amount: number, currency: SupportedCurrency): string {
+  return formatMoney(amount, currency);
 }
 
 function detectBrandClient(digits: string): string {
@@ -131,13 +138,18 @@ export const PaymentGatewayModal: React.FC<PaymentGatewayModalProps> = ({
   title,
   payeeName,
   payeeUpiId,
+  customerEmail,
   amount,
   currency,
   isDemoSession,
-  defaultTab = 'upi_qr',
+  defaultTab = 'stripe',
   onPaymentSuccess,
 }) => {
   const [activeTab, setActiveTab] = useState<GatewayTab>(defaultTab);
+  const [stripeStatus, setStripeStatus] = useState<StripeStatusResponse | null>(null);
+  const [stripeStatusLoading, setStripeStatusLoading] = useState(false);
+  const [stripeRedirecting, setStripeRedirecting] = useState(false);
+
   const [qrIntent, setQrIntent] = useState<GatewayQrIntentResponse | null>(null);
   const [qrLoading, setQrLoading] = useState(false);
   const [secondsLeft, setSecondsLeft] = useState(600);
@@ -157,7 +169,7 @@ export const PaymentGatewayModal: React.FC<PaymentGatewayModalProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [receipt, setReceipt] = useState<GatewayCheckoutResponse | null>(null);
 
-  // Reset modal state whenever opened for a target
+  // Reset modal state whenever opened for a target & check server Stripe readiness
   useEffect(() => {
     if (!open) return;
     setActiveTab(defaultTab);
@@ -171,6 +183,23 @@ export const PaymentGatewayModal: React.FC<PaymentGatewayModalProps> = ({
     setExpiry('');
     setCvv('');
     setCvvFocused(false);
+    setStripeRedirecting(false);
+
+    let active = true;
+    setStripeStatusLoading(true);
+    fetchStripeStatus()
+      .then((s) => {
+        if (active) setStripeStatus(s);
+      })
+      .catch(() => {
+        if (active) setStripeStatus(null);
+      })
+      .finally(() => {
+        if (active) setStripeStatusLoading(false);
+      });
+    return () => {
+      active = false;
+    };
   }, [open, targetId, defaultTab]);
 
   // Escape key closes modal
@@ -250,6 +279,30 @@ export const PaymentGatewayModal: React.FC<PaymentGatewayModalProps> = ({
       window.setTimeout(() => setCopiedUpi(false), 1800);
     } catch {
       // Ignore clipboard permission errors in sandboxed iframes
+    }
+  };
+
+  const handleLaunchStripeCheckout = async () => {
+    setBusy(true);
+    setStripeRedirecting(true);
+    setError(null);
+    try {
+      const session = await createStripeCheckoutSession({
+        targetType,
+        targetId,
+        propertyId,
+        amount,
+        currency,
+        title,
+        subtitle: `${propertyName} · Payee: ${payeeName}`,
+        customerEmail,
+      });
+      window.location.assign(session.url);
+    } catch (err) {
+      setStripeRedirecting(false);
+      setError(err instanceof Error ? err.message : 'Unable to start Stripe Checkout.');
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -472,15 +525,16 @@ export const PaymentGatewayModal: React.FC<PaymentGatewayModalProps> = ({
           </div>
         ) : (
           <div className="p-6 space-y-5">
-            {/* 3 Payment Method Tabs: UPI QR, Credit Card, Debit Card */}
+            {/* 4 Payment Method Tabs: Stripe Global, UPI QR, Credit Card, Debit Card */}
             <div
               role="tablist"
               aria-label="Choose payment method"
-              className="grid grid-cols-3 gap-2 p-1 rounded-xl border"
+              className="grid grid-cols-2 sm:grid-cols-4 gap-2 p-1 rounded-xl border"
               style={{ backgroundColor: 'var(--lp-surface-subtle)', borderColor: 'var(--lp-border)' }}
             >
               {(
                 [
+                  { id: 'stripe', label: 'Stripe Global', sub: 'Cards · Apple/GPay · SEPA', icon: Globe },
                   { id: 'upi_qr', label: 'UPI QR Code', sub: 'GPay · PhonePe · Paytm', icon: QrCode },
                   { id: 'credit_card', label: 'Credit Card', sub: 'Visa · MC · Amex', icon: CreditCard },
                   { id: 'debit_card', label: 'Debit Card', sub: 'RuPay · Visa · MC', icon: Landmark },
@@ -499,7 +553,7 @@ export const PaymentGatewayModal: React.FC<PaymentGatewayModalProps> = ({
                       setError(null);
                       setStep3ds(false);
                     }}
-                    className={`px-3 py-2.5 rounded-lg text-left transition-all cursor-pointer flex items-center gap-2.5 border ${
+                    className={`px-3 py-2.5 rounded-lg text-left transition-all cursor-pointer flex items-center gap-2 border ${
                       selected
                         ? 'bg-[#D6B26E]/15 border-[#D6B26E]/60'
                         : 'border-transparent hover:bg-white/[0.04]'
@@ -542,7 +596,113 @@ export const PaymentGatewayModal: React.FC<PaymentGatewayModalProps> = ({
               </div>
             )}
 
-            {/* TAB 1: SCANNABLE UPI QR CODE */}
+            {/* TAB 1: STRIPE GLOBAL CHECKOUT (CROSS-BORDER MULTI-CURRENCY) */}
+            {activeTab === 'stripe' && (
+              <div className="space-y-4">
+                <div
+                  className="rounded-xl border p-5 space-y-4"
+                  style={{
+                    backgroundColor: 'var(--lp-surface-subtle)',
+                    borderColor: 'var(--lp-border-strong)',
+                  }}
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-2">
+                        <Globe className="w-4 h-4 text-[#D6B26E]" />
+                        <p className="text-sm font-semibold">
+                          Stripe Global Cross-Border Checkout
+                        </p>
+                      </div>
+                      <p className="text-xs leading-relaxed max-w-lg" style={{ color: 'var(--lp-ink-secondary)' }}>
+                        Accept international cards, Apple Pay, Google Pay, and local bank rails across
+                        USD, EUR, GBP, INR, AED, SGD, AUD, and CAD for overseas owners and tenants.
+                      </p>
+                    </div>
+                    <span className="text-[11px] font-mono uppercase px-2 py-1 rounded border border-[#D6B26E]/40 text-[#D6B26E]">
+                      {stripeStatusLoading
+                        ? 'Checking…'
+                        : stripeStatus?.configured
+                          ? `Stripe ${stripeStatus.mode.toUpperCase()}`
+                          : 'Awaiting Key'}
+                    </span>
+                  </div>
+
+                  {stripeStatus?.configured ? (
+                    <div className="space-y-3">
+                      <div
+                        className="p-3 rounded-lg border text-xs flex flex-wrap items-center justify-between gap-2"
+                        style={{ borderColor: 'var(--lp-border)', backgroundColor: 'var(--lp-surface)' }}
+                      >
+                        <span style={{ color: 'var(--lp-ink-secondary)' }}>
+                          Signed webhook verification:{' '}
+                          <strong className="text-[#45C494]">
+                            {stripeStatus.webhookSigningConfigured ? 'Active' : 'Return-URL Verified'}
+                          </strong>
+                        </span>
+                        <span className="font-mono text-[11px]" style={{ color: 'var(--lp-ink-muted)' }}>
+                          Settlement Currency: {currency}
+                        </span>
+                      </div>
+
+                      <button
+                        type="button"
+                        disabled={busy || stripeRedirecting}
+                        onClick={() => void handleLaunchStripeCheckout()}
+                        className="w-full py-3 px-4 rounded-lg text-xs font-semibold bg-[#D6B26E] text-[#050506] hover:bg-[#E5C689] disabled:opacity-50 cursor-pointer flex items-center justify-center gap-2"
+                      >
+                        <span>
+                          {stripeRedirecting
+                            ? 'Redirecting to Stripe Checkout…'
+                            : `Pay ${formatCurrency(amount, currency)} with Stripe Checkout`}
+                        </span>
+                        <ArrowUpRight className="w-4 h-4" />
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="space-y-3">
+                      <div
+                        className="p-3.5 rounded-lg border text-xs space-y-1.5"
+                        style={{
+                          borderColor: 'var(--lp-accent-border)',
+                          backgroundColor: 'var(--lp-surface)',
+                        }}
+                      >
+                        <p className="font-semibold" style={{ color: 'var(--lp-ink)' }}>
+                          Stripe Checkout is wired and ready for your API key
+                        </p>
+                        <p className="leading-relaxed" style={{ color: 'var(--lp-ink-secondary)' }}>
+                          To activate real global Stripe Checkout sessions, add{' '}
+                          <code className="font-mono text-[#D6B26E]">STRIPE_SECRET_KEY</code> (and
+                          optional{' '}
+                          <code className="font-mono text-[#D6B26E]">STRIPE_WEBHOOK_SECRET</code>) in
+                          AI Studio <strong>Settings &gt; Secrets</strong>. Keys stay server-side only.
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setActiveTab('credit_card')}
+                          className="flex-1 py-2.5 px-4 rounded-lg text-xs font-semibold bg-[#D6B26E] text-[#050506] hover:bg-[#E5C689] cursor-pointer"
+                        >
+                          Try Instant Sandbox Card Checkout
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setActiveTab('upi_qr')}
+                          className="py-2.5 px-4 rounded-lg text-xs font-medium border cursor-pointer"
+                          style={{ borderColor: 'var(--lp-border-strong)', color: 'var(--lp-ink)' }}
+                        >
+                          Use UPI QR
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* TAB 2: SCANNABLE UPI QR CODE */}
             {activeTab === 'upi_qr' && (
               <div className="grid grid-cols-1 md:grid-cols-[240px_1fr] gap-5 items-center">
                 <div className="flex flex-col items-center p-4 rounded-xl border bg-white text-[#0A0A0D] space-y-2.5">

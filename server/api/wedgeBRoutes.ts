@@ -69,7 +69,7 @@ export function registerWedgeBRoutes(router: express.Router): void {
     const schema = z.object({
       propertyId: z.string().min(1).max(64),
       leaseReference: z.string().min(3).max(80),
-      currency: z.enum(['INR', 'USD', 'GBP']).default('INR'),
+      currency: z.enum(['USD', 'EUR', 'GBP', 'INR', 'AED', 'SGD', 'AUD', 'CAD']).default('INR'),
       monthlyRent: z.number().nonnegative().max(10_000_000),
       demandedAmount: z.number().positive().max(100_000_000),
       custodyType: z.enum(['landlord_direct', 'escrow_locker', 'surety_bond']).default('escrow_locker'),

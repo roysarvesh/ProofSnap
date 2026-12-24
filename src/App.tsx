@@ -70,6 +70,7 @@ import {
   uploadInspectionPhoto,
   verifyDemoDepositPayment,
   verifyDemoRentTransaction,
+  verifyStripeCheckoutSessionApi,
   type ServerHealthStatus,
 } from './services/apiClient';
 import {
@@ -83,6 +84,7 @@ import {
   type PropertyType,
   type RoomType,
   type SecurityDepositLedger,
+  type SupportedCurrency,
   type UserProfile,
   type UserRole,
   type VisualFinding,
@@ -90,13 +92,14 @@ import {
 import { AuthScreen } from './components/AuthScreen';
 import { ProofSnapLogo } from './components/brand/ProofSnapLogo';
 import { ImageTrustAnalyzerPage } from './components/ImageTrustAnalyzerPanel';
-import { AppShell, type NavSection } from './layouts/AppShell';
+import { AppShell, type NavSection, type WorkspaceMode } from './layouts/AppShell';
 import { OverviewPage } from './pages/OverviewPage';
 import { PropertiesPage } from './pages/PropertiesPage';
 import { InspectionWorkspacePage } from './pages/InspectionWorkspacePage';
 import { EvidenceTimelinePage } from './pages/EvidenceTimelinePage';
 import { DepositsPage } from './pages/DepositsPage';
 import { RentPayoutsPage } from './pages/RentPayoutsPage';
+import { AgenticCfoPage } from './pages/AgenticCfoPage';
 import { InsuranceClaimsPage } from './pages/InsuranceClaimsPage';
 import { AnnexureApiPage } from './pages/AnnexureApiPage';
 import { AnnexurePortalPage } from './pages/AnnexurePortalPage';
@@ -175,11 +178,16 @@ export function App() {
   const [health, setHealth] = useState<ServerHealthStatus | null>(null);
   const [globalError, setGlobalError] = useState<string | null>(null);
 
+  const [workspaceMode, setWorkspaceMode] = useState<WorkspaceMode>('rentals');
   const [activeNav, setActiveNav] = useState<NavSection>('overview');
   const [selectedPropertyId, setSelectedPropertyId] = useState<string | null>(null);
   const [selectedInspectionId, setSelectedInspectionId] = useState<string | null>(null);
   const [showCreatePropertyModal, setShowCreatePropertyModal] = useState(false);
   const [supportOpenSignal, setSupportOpenSignal] = useState(0);
+  const [stripeNotice, setStripeNotice] = useState<{
+    tone: 'emerald' | 'amber';
+    text: string;
+  } | null>(null);
 
   const isDemoSession = Boolean(demoAccount);
 
@@ -304,6 +312,105 @@ export function App() {
     return unsubscribe;
   }, [preferredRole, refreshWorkspace, demoAccount]);
 
+  // Verify Stripe Checkout return URL once user or demo session is active
+  useEffect(() => {
+    if (typeof window === 'undefined' || !profile) return;
+    const params = new URLSearchParams(window.location.search);
+    const sessionId = params.get('stripe_session_id');
+    const cancelled = params.get('stripe_cancelled');
+    if (!sessionId && !cancelled) return;
+
+    const cleanUrl = () => {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('stripe_session_id');
+      url.searchParams.delete('stripe_cancelled');
+      url.searchParams.delete('target_type');
+      url.searchParams.delete('target_id');
+      window.history.replaceState({}, '', url.toString());
+    };
+
+    if (cancelled) {
+      cleanUrl();
+      setStripeNotice({
+        tone: 'amber',
+        text: 'Stripe Checkout was cancelled before payment capture. No charges were made.',
+      });
+      return;
+    }
+
+    if (!sessionId) return;
+    let active = true;
+    verifyStripeCheckoutSessionApi(sessionId)
+      .then(async (res) => {
+        if (!active) return;
+        cleanUrl();
+        if (!res.paid) {
+          setStripeNotice({
+            tone: 'amber',
+            text: `Stripe session ${res.sessionId} is currently ${res.paymentStatus}.`,
+          });
+          return;
+        }
+        if (isDemoSession) {
+          await refreshDemoWorkspace();
+        } else if (firebaseUser) {
+          if (res.targetType === 'rent') {
+            await updateRentTransactionFirestore(res.targetId, {
+              amountPaid: res.amount,
+              paymentMethod: 'stripe',
+              utrReference: res.paymentIntentId || res.sessionId,
+              gatewaySessionId: res.sessionId,
+              receiptHash: res.receiptHash,
+              paidAt: res.settledAt,
+              status: 'verified',
+              verifiedByUid: 'stripe-global-checkout',
+              verifiedByName: 'Stripe Global Checkout',
+              verifiedAt: res.settledAt,
+            });
+          } else {
+            const existingDep = workspace.deposits.find((d) => d.id === res.targetId);
+            if (existingDep) {
+              const updatedDep: SecurityDepositLedger = {
+                ...existingDep,
+                paidAmount: Math.min(existingDep.demandedAmount * 2, existingDep.paidAmount + res.amount),
+                paymentMethod: 'Stripe Global Checkout',
+                paymentReference: res.paymentIntentId || res.sessionId,
+                paidAt: res.settledAt,
+                paymentVerifiedByLandlord: true,
+                paymentVerifiedAt: res.settledAt,
+              };
+              updatedDep.status = deriveDepositStatusClient(updatedDep);
+              await updateSecurityDepositFirestore(res.targetId, {
+                paidAmount: updatedDep.paidAmount,
+                paymentMethod: updatedDep.paymentMethod,
+                paymentReference: updatedDep.paymentReference,
+                paidAt: updatedDep.paidAt,
+                paymentVerifiedByLandlord: true,
+                paymentVerifiedAt: res.settledAt,
+                status: updatedDep.status,
+              });
+            }
+          }
+          await refreshWorkspace(firebaseUser);
+        }
+        setActiveNav(res.targetType === 'deposit' ? 'deposits' : 'rent');
+        setStripeNotice({
+          tone: 'emerald',
+          text: `Stripe Global Checkout verified (${res.currency} ${res.amount.toLocaleString()}) · Ref ${res.paymentIntentId || res.sessionId} · SHA-256 sealed.`,
+        });
+      })
+      .catch((err) => {
+        if (!active) return;
+        cleanUrl();
+        setGlobalError(
+          err instanceof Error ? err.message : 'Unable to verify Stripe Checkout session.',
+        );
+      });
+    return () => {
+      active = false;
+    };
+  }, [profile, isDemoSession, firebaseUser, refreshDemoWorkspace, refreshWorkspace]);
+
   // Public capability-token WhatsApp Verification Annexure (no standalone login required)
   if (annexureToken) {
     return (
@@ -427,6 +534,7 @@ export function App() {
     inspections: 'Inspections',
     rent: 'Rent & Payouts',
     deposits: 'Security Deposits',
+    cfo: 'Agentic CFO',
     claims: 'Insurance Claims',
     timeline: 'Evidence Timeline',
     comparisons: 'Comparisons',
@@ -460,11 +568,59 @@ export function App() {
         }
       : undefined;
 
+  const handleWorkspaceModeChange = (mode: WorkspaceMode) => {
+    setWorkspaceMode(mode);
+    setSelectedPropertyId(null);
+    setSelectedInspectionId(null);
+    if (mode === 'insurance') {
+      setActiveNav('claims');
+    } else if (activeNav === 'claims') {
+      setActiveNav('overview');
+    }
+  };
+
+  const contextualSubTabs: Array<{ id: NavSection; label: string }> | null =
+    activeNav === 'rent' || activeNav === 'deposits' || activeNav === 'cfo'
+      ? [
+          { id: 'rent', label: 'Rent & Global Payouts' },
+          { id: 'deposits', label: 'Security Deposits' },
+          { id: 'cfo', label: 'Agentic CFO & Stripe' },
+        ]
+      : activeNav === 'inspections' || activeNav === 'comparisons' || activeNav === 'timeline'
+        ? [
+            { id: 'inspections', label: 'Inspections & Guided Capture' },
+            { id: 'comparisons', label: 'Before / After Diffs' },
+            { id: 'timeline', label: 'Evidence Timeline' },
+          ]
+        : activeNav === 'reports' ||
+            activeNav === 'trust' ||
+            activeNav === 'annexure' ||
+            activeNav === 'team' ||
+            activeNav === 'settings'
+          ? workspaceMode === 'insurance'
+            ? [
+                { id: 'reports', label: 'PDF Reports' },
+                { id: 'trust', label: 'Trust Analyzer' },
+                { id: 'team', label: 'Team & Audit Chain' },
+                { id: 'settings', label: 'Settings' },
+              ]
+            : [
+                { id: 'reports', label: 'PDF Reports' },
+                { id: 'trust', label: 'Trust Analyzer' },
+                { id: 'annexure', label: 'WhatsApp Annexures' },
+                { id: 'team', label: 'Team & Audit Chain' },
+                { id: 'settings', label: 'Settings' },
+              ]
+          : null;
+
   return (
     <>
     <AppShell
+      workspaceMode={workspaceMode}
+      onChangeWorkspaceMode={handleWorkspaceModeChange}
       activeNav={activeNav}
       onSelectNav={(nav) => {
+        if (nav === 'claims') setWorkspaceMode('insurance');
         setActiveNav(nav);
         if (nav !== 'properties') setSelectedPropertyId(null);
         if (nav !== 'inspections') setSelectedInspectionId(null);
@@ -478,6 +634,57 @@ export function App() {
       onResetDemoData={handleResetDemoData}
       onSignOut={handleExitDemoOrSignOut}
     >
+      {/* Contextual Hub Sub-Navigation (keeps sidebar focused to 4–6 items with 1-click access to every module) */}
+      {contextualSubTabs && (
+        <div
+          role="tablist"
+          aria-label="Section views"
+          className="mb-6 flex flex-wrap items-center gap-1.5 border-b border-[#E6E3DC] pb-3"
+        >
+          {contextualSubTabs.map((tab) => {
+            const active = activeNav === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => {
+                  setActiveNav(tab.id);
+                  if (tab.id !== 'inspections') setSelectedInspectionId(null);
+                }}
+                className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors cursor-pointer ${
+                  active
+                    ? 'bg-[#0E0E11] text-[#F5F3EE] dark:bg-[#D6B26E] dark:text-[#050506]'
+                    : 'text-[#526071] hover:text-[#0F1E36] hover:bg-black/[0.04]'
+                }`}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {stripeNotice && (
+        <div
+          className={`mb-6 p-4 rounded-xl border text-xs flex items-center justify-between gap-3 ${
+            stripeNotice.tone === 'emerald'
+              ? 'bg-[#ECFDF5] border-[#A7F3D0] text-[#065F46]'
+              : 'bg-[#FFFBEB] border-[#FDE68A] text-[#92400E]'
+          }`}
+        >
+          <span>{stripeNotice.text}</span>
+          <button
+            type="button"
+            onClick={() => setStripeNotice(null)}
+            className="font-semibold shrink-0 cursor-pointer"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
       {globalError && (
         <div className="mb-6 p-4 rounded-xl bg-[#FEF2F2] border border-[#FECACA] text-xs text-[#991B1B] flex items-center justify-between gap-3">
           <span className="break-words">{globalError}</span>
@@ -525,6 +732,7 @@ export function App() {
               onOpenProperty={openProperty}
               onOpenRent={() => setActiveNav('rent')}
               onOpenDeposits={() => setActiveNav('deposits')}
+              onOpenCfo={() => setActiveNav('cfo')}
               onOpenClaims={() => setActiveNav('claims')}
               onOpenTimeline={() => setActiveNav('timeline')}
               onOpenTrustAnalyzer={() => setActiveNav('trust')}
@@ -553,6 +761,9 @@ export function App() {
                 address: string;
                 unitNumber?: string;
                 propertyType: PropertyType;
+                country?: string;
+                timezone?: string;
+                defaultCurrency?: SupportedCurrency;
                 tenantEmail?: string;
               }) => {
                 if (isDemoSession || !firebaseUser) {
@@ -600,6 +811,28 @@ export function App() {
                 openInspection(created.id);
               }}
               onOpenInspection={openInspection}
+              onQuickWhatsappAnnexure={async (property) => {
+                const dep = workspace.deposits.find((d) => d.propertyId === property.id);
+                const latestInsp = workspace.inspections.find((i) => i.propertyId === property.id);
+                const link = await createAnnexureLink({
+                  propertyId: property.id,
+                  depositId: dep?.id,
+                  inspectionId: latestInsp?.id,
+                  leaseReference: dep?.leaseReference || `LEASE-${property.id}`,
+                  partnerName: 'ProofSnap Lease Annexure',
+                  title: `${property.name} — Verified Move-In & Condition Annexure`,
+                  recipientLabel: property.tenantName || property.tenantEmails?.[0] || 'Tenant / Co-signer',
+                  channel: 'whatsapp',
+                  scope: 'full_annexure',
+                  ttlDays: 90,
+                });
+                if (isDemoSession) {
+                  await refreshDemoWorkspace();
+                } else if (firebaseUser) {
+                  await refreshWorkspace(firebaseUser);
+                }
+                return link;
+              }}
             />
           )}
 
@@ -857,6 +1090,27 @@ export function App() {
                   await refreshWorkspace(firebaseUser);
                 }
                 return pdf.downloadUrl;
+              }}
+              onQuickWhatsappAnnexure={async (property, inspection) => {
+                const dep = workspace.deposits.find((d) => d.propertyId === property.id);
+                const link = await createAnnexureLink({
+                  propertyId: property.id,
+                  depositId: dep?.id,
+                  inspectionId: inspection.id,
+                  leaseReference: dep?.leaseReference || `INSP-${inspection.id}`,
+                  partnerName: 'ProofSnap Inspection Verification',
+                  title: `${property.name} — ${inspection.title} Annexure`,
+                  recipientLabel: property.tenantName || property.tenantEmails?.[0] || 'Tenant / Counterparty',
+                  channel: 'whatsapp',
+                  scope: 'full_annexure',
+                  ttlDays: 90,
+                });
+                if (isDemoSession) {
+                  await refreshDemoWorkspace();
+                } else if (firebaseUser) {
+                  await refreshWorkspace(firebaseUser);
+                }
+                return link;
               }}
             />
           )}
@@ -1215,6 +1469,15 @@ export function App() {
             />
           )}
 
+          {activeNav === 'cfo' && (
+            <AgenticCfoPage
+              profile={profile}
+              isDemoSession={isDemoSession}
+              onOpenRent={() => setActiveNav('rent')}
+              onOpenDeposits={() => setActiveNav('deposits')}
+            />
+          )}
+
           {activeNav === 'claims' && (
             <InsuranceClaimsPage
               profile={profile}
@@ -1457,6 +1720,8 @@ export function App() {
                     organization: updates.organization,
                     phone: updates.phone,
                     city: updates.city,
+                    country: updates.country,
+                    timezone: updates.timezone,
                     preferredLanguage: updates.preferredLanguage,
                     supportChannelPreference: updates.supportChannelPreference,
                   });
@@ -1473,6 +1738,8 @@ export function App() {
                           role: prev.role === 'admin' ? 'admin' : updates.role,
                           phone: updates.phone,
                           city: updates.city,
+                          country: updates.country,
+                          timezone: updates.timezone,
                           preferredLanguage: updates.preferredLanguage,
                           supportChannelPreference: updates.supportChannelPreference,
                         }

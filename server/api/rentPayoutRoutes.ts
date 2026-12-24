@@ -19,6 +19,27 @@ import {
 
 const UPI_REGEX = /^[a-zA-Z0-9._-]{2,64}@[a-zA-Z0-9.-]{2,32}$/;
 const IFSC_REGEX = /^[A-Z]{4}0[A-Z0-9]{6}$/;
+const IBAN_REGEX = /^[A-Z]{2}[0-9]{2}[A-Z0-9]{10,30}$/;
+const SWIFT_REGEX = /^[A-Z]{6}[A-Z0-9]{2}([A-Z0-9]{3})?$/;
+const GLOBAL_CURRENCY_ENUM = z.enum(['USD', 'EUR', 'GBP', 'INR', 'AED', 'SGD', 'AUD', 'CAD']);
+const GLOBAL_PAYMENT_RAIL_ENUM = z.enum([
+  'stripe',
+  'upi',
+  'upi_qr',
+  'credit_card',
+  'debit_card',
+  'bank_transfer',
+  'imps_neft',
+  'iban_sepa',
+  'swift_wire',
+]);
+
+function maskIbanValue(raw: string): { masked: string; last4: string } {
+  const clean = raw.replace(/\s+/g, '').toUpperCase();
+  const prefix = clean.slice(0, 4);
+  const last4 = clean.slice(-4);
+  return { masked: `${prefix} •••• •••• ${last4}`, last4 };
+}
 
 const PayoutAccountUpsertSchema = z
   .object({
@@ -48,17 +69,46 @@ const PayoutAccountUpsertSchema = z
       .max(16)
       .optional()
       .transform((v) => (v && v.length > 0 ? v.toUpperCase() : undefined)),
+    ibanNumber: z
+      .string()
+      .trim()
+      .max(40)
+      .optional()
+      .transform((v) => (v && v.length > 0 ? v.replace(/\s+/g, '').toUpperCase() : undefined)),
+    swiftBic: z
+      .string()
+      .trim()
+      .max(16)
+      .optional()
+      .transform((v) => (v && v.length > 0 ? v.replace(/\s+/g, '').toUpperCase() : undefined)),
+    routingNumber: z
+      .string()
+      .trim()
+      .max(20)
+      .optional()
+      .transform((v) => (v && v.length > 0 ? v.replace(/\s+/g, '') : undefined)),
+    countryCode: z
+      .string()
+      .trim()
+      .max(3)
+      .optional()
+      .transform((v) => (v && v.length > 0 ? v.toUpperCase() : undefined)),
+    currency: GLOBAL_CURRENCY_ENUM.optional(),
     accountType: z.enum(['savings', 'current']).default('savings'),
-    preferredMethod: z.enum(['upi', 'bank_transfer']).default('upi'),
+    preferredMethod: z
+      .enum(['stripe', 'upi', 'bank_transfer', 'iban_sepa', 'swift_wire'])
+      .default('stripe'),
   })
   .superRefine((val, ctx) => {
     const hasUpi = Boolean(val.upiId);
-    const hasBank = Boolean(val.accountNumber || val.bankName || val.ifscCode);
+    const hasLocalBank = Boolean(val.accountNumber || val.ifscCode || val.routingNumber);
+    const hasIntlBank = Boolean(val.ibanNumber || val.swiftBic);
+    const isStripePreferred = val.preferredMethod === 'stripe';
 
-    if (!hasUpi && !hasBank) {
+    if (!hasUpi && !hasLocalBank && !hasIntlBank && !isStripePreferred) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
-        message: 'Provide at least a valid UPI ID or Bank Account details.',
+        message: 'Provide at least a Stripe rail, IBAN/SWIFT, UPI ID, or Bank Account details.',
       });
     }
     if (val.upiId && !UPI_REGEX.test(val.upiId)) {
@@ -68,28 +118,40 @@ const PayoutAccountUpsertSchema = z
         message: 'Enter a valid UPI ID (e.g. name@okhdfcbank).',
       });
     }
-    if (hasBank) {
-      if (!val.bankName || val.bankName.length < 2) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          path: ['bankName'],
-          message: 'Bank name is required when adding a bank account.',
-        });
-      }
-      if (!val.accountNumber || !/^\d{9,18}$/.test(val.accountNumber)) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          path: ['accountNumber'],
-          message: 'Bank account number must be 9 to 18 digits.',
-        });
-      }
-      if (!val.ifscCode || !IFSC_REGEX.test(val.ifscCode)) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          path: ['ifscCode'],
-          message: 'Enter a valid 11-character IFSC code (e.g. HDFC0001245).',
-        });
-      }
+    if (val.ibanNumber && !IBAN_REGEX.test(val.ibanNumber)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['ibanNumber'],
+        message: 'Enter a valid IBAN (e.g. DE89370400440532013000 or GB29NWBK60161331926819).',
+      });
+    }
+    if (val.swiftBic && !SWIFT_REGEX.test(val.swiftBic)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['swiftBic'],
+        message: 'Enter a valid 8- or 11-character SWIFT/BIC code (e.g. CHASUS33 or BARCGB22).',
+      });
+    }
+    if (val.accountNumber && !/^\d{6,18}$/.test(val.accountNumber)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['accountNumber'],
+        message: 'Bank account number must be 6 to 18 digits.',
+      });
+    }
+    if (val.ifscCode && !IFSC_REGEX.test(val.ifscCode)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['ifscCode'],
+        message: 'Enter a valid 11-character IFSC code (e.g. HDFC0001245).',
+      });
+    }
+    if (hasLocalBank && !val.bankName) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['bankName'],
+        message: 'Bank name is required when adding a bank account.',
+      });
     }
   });
 
@@ -106,20 +168,18 @@ const CreateRentTxSchema = z.object({
     'repair_reimbursement',
   ]),
   billingPeriod: z.string().trim().min(2).max(40),
-  currency: z.enum(['INR', 'USD', 'GBP']).default('INR'),
+  currency: GLOBAL_CURRENCY_ENUM.default('USD'),
   amountDue: z.number().positive().max(100_000_000),
   lateFee: z.number().nonnegative().max(10_000_000).default(0),
   dueDate: z.string().max(64).optional(),
-  paymentMethod: z
-    .enum(['upi', 'upi_qr', 'credit_card', 'debit_card', 'bank_transfer', 'imps_neft'])
-    .optional(),
+  paymentMethod: GLOBAL_PAYMENT_RAIL_ENUM.optional(),
   utrReference: z.string().trim().max(120).optional(),
   notes: z.string().trim().max(1200).optional(),
 });
 
 const PayRentTxSchema = z.object({
   amountPaid: z.number().positive().max(100_000_000),
-  paymentMethod: z.enum(['upi', 'upi_qr', 'credit_card', 'debit_card', 'bank_transfer', 'imps_neft']),
+  paymentMethod: GLOBAL_PAYMENT_RAIL_ENUM,
   utrReference: z.string().trim().min(4).max(120),
   notes: z.string().trim().max(1200).optional(),
 });
@@ -164,6 +224,7 @@ export function registerRentPayoutRoutes(router: express.Router): void {
     const maskedBank = parsed.data.accountNumber
       ? maskBankAccountNumber(parsed.data.accountNumber)
       : null;
+    const maskedIban = parsed.data.ibanNumber ? maskIbanValue(parsed.data.ibanNumber) : null;
 
     const existingIdx = state.payoutAccounts.findIndex(
       (a) => a.propertyId === property.id && a.userId === req.authUser!.uid,
@@ -190,8 +251,13 @@ export function registerRentPayoutRoutes(router: express.Router): void {
       upiId: parsed.data.upiId,
       bankName: parsed.data.bankName,
       accountNumberMasked: maskedBank?.masked,
-      accountLast4: maskedBank?.last4,
+      accountLast4: maskedBank?.last4 || maskedIban?.last4,
       ifscCode: parsed.data.ifscCode,
+      ibanMasked: maskedIban?.masked,
+      swiftBic: parsed.data.swiftBic,
+      routingNumber: parsed.data.routingNumber,
+      countryCode: parsed.data.countryCode,
+      currency: parsed.data.currency,
       accountType: maskedBank ? parsed.data.accountType : undefined,
       preferredMethod: parsed.data.preferredMethod,
       verified: true,
@@ -207,6 +273,14 @@ export function registerRentPayoutRoutes(router: express.Router): void {
       state.payoutAccounts.unshift(record);
     }
 
+    const railSummaryParts = [
+      record.preferredMethod === 'stripe' ? 'Stripe Global' : '',
+      record.ibanMasked ? `IBAN ${record.ibanMasked}` : '',
+      record.swiftBic ? `SWIFT ${record.swiftBic}` : '',
+      record.upiId ? `UPI ${record.upiId}` : '',
+      record.accountNumberMasked ? `${record.bankName || 'Bank'} ${record.accountNumberMasked}` : '',
+    ].filter(Boolean);
+
     createHashChainedEvent(state.auditLogs, {
       propertyId: property.id,
       ownerId: property.ownerId,
@@ -217,7 +291,7 @@ export function registerRentPayoutRoutes(router: express.Router): void {
       action: 'PAYOUT_ACCOUNT_SAVED',
       entityType: 'payout_account',
       entityId: record.id,
-      summary: `${req.authUser.name} (${role}) updated payout rails for ${property.name}: ${record.upiId ? `UPI ${record.upiId}` : ''}${record.upiId && record.accountNumberMasked ? ' · ' : ''}${record.accountNumberMasked ? `${record.bankName} ${record.accountNumberMasked}` : ''}.`,
+      summary: `${req.authUser.name} (${role}) updated global payout rails for ${property.name}: ${railSummaryParts.join(' · ')}.`,
       serverTimestamp: now,
     });
 

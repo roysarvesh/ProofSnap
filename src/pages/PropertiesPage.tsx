@@ -1,15 +1,17 @@
 import React, { useState } from 'react';
-import { ArrowLeft, ArrowUpRight, Building2, Plus, Search, UserPlus } from 'lucide-react';
+import { ArrowLeft, ArrowUpRight, Building2, Globe2, Plus, Search, Send, UserPlus } from 'lucide-react';
 import type {
+  AnnexureLink,
   Inspection,
   InspectionType,
   Property,
   PropertyType,
   Room,
   RoomType,
+  SupportedCurrency,
   VisualFinding,
 } from '../types/domain';
-import { CLASSIFICATION_META } from '../types/domain';
+import { CLASSIFICATION_META, GLOBAL_TIMEZONES, SUPPORTED_CURRENCIES } from '../types/domain';
 import { formatTimestamp, humanizeLabel } from '../utils/format';
 
 interface PropertiesPageProps {
@@ -27,6 +29,9 @@ interface PropertiesPageProps {
     address: string;
     unitNumber?: string;
     propertyType: PropertyType;
+    country?: string;
+    timezone?: string;
+    defaultCurrency?: SupportedCurrency;
     tenantEmail?: string;
   }) => Promise<void>;
   onAddRoom: (input: {
@@ -44,6 +49,7 @@ interface PropertiesPageProps {
     baselineInspectionId?: string;
   }) => Promise<void>;
   onOpenInspection: (inspectionId: string) => void;
+  onQuickWhatsappAnnexure?: (property: Property) => Promise<AnnexureLink>;
 }
 
 export const PropertiesPage: React.FC<PropertiesPageProps> = ({
@@ -61,12 +67,16 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
   onInviteTenant,
   onCreateInspection,
   onOpenInspection,
+  onQuickWhatsappAnnexure,
 }) => {
   // New property form
   const [name, setName] = useState('');
   const [address, setAddress] = useState('');
   const [unitNumber, setUnitNumber] = useState('');
   const [propertyType, setPropertyType] = useState<PropertyType>('apartment');
+  const [country, setCountry] = useState('United States');
+  const [timezone, setTimezone] = useState('America/New_York');
+  const [defaultCurrency, setDefaultCurrency] = useState<SupportedCurrency>('USD');
   const [tenantEmail, setTenantEmail] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
@@ -81,9 +91,12 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
   const [inspTitle, setInspTitle] = useState('');
   const [baselineId, setBaselineId] = useState('');
 
-  // Tenant invite & portfolio search
+  // Tenant invite, quick WhatsApp annexure & portfolio search
   const [inviteEmail, setInviteEmail] = useState('');
   const [propertySearch, setPropertySearch] = useState('');
+  const [sharingWhatsapp, setSharingWhatsapp] = useState(false);
+  const [whatsappLink, setWhatsappLink] = useState<AnnexureLink | null>(null);
+  const [whatsappFeedback, setWhatsappFeedback] = useState<string | null>(null);
 
   const selectedProperty = properties.find((p) => p.id === selectedPropertyId) || null;
 
@@ -96,6 +109,9 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
         address,
         unitNumber,
         propertyType,
+        country,
+        timezone,
+        defaultCurrency,
         tenantEmail,
       });
       setName('');
@@ -138,17 +154,83 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
                 {selectedProperty.address}
                 {selectedProperty.unitNumber ? ` · ${selectedProperty.unitNumber}` : ''} ·{' '}
                 {humanizeLabel(selectedProperty.propertyType)}
+                {selectedProperty.country ? ` · ${selectedProperty.country}` : ''}
+                {selectedProperty.timezone ? ` (${selectedProperty.timezone})` : ''}
+                {selectedProperty.defaultCurrency ? ` · ${selectedProperty.defaultCurrency}` : ''}
                 {selectedProperty.isDemo ? ' · Demo Workspace' : ''}
               </p>
             </div>
-            <div className="flex items-center gap-4 text-xs text-[#526071] font-mono tabular-nums">
-              <span>{propRooms.length} rooms</span>
-              <span>·</span>
-              <span>{propInspections.length} inspections</span>
-              <span>·</span>
-              <span>{outstandingFindings.length} attention items</span>
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="flex items-center gap-3 text-xs text-[#526071] font-mono tabular-nums">
+                <span>{propRooms.length} rooms</span>
+                <span>·</span>
+                <span>{propInspections.length} inspections</span>
+                <span>·</span>
+                <span>{outstandingFindings.length} attention items</span>
+              </div>
+              {onQuickWhatsappAnnexure && (
+                <button
+                  type="button"
+                  disabled={sharingWhatsapp}
+                  onClick={async () => {
+                    setSharingWhatsapp(true);
+                    setWhatsappFeedback(null);
+                    try {
+                      const link = await onQuickWhatsappAnnexure(selectedProperty);
+                      setWhatsappLink(link);
+                      setWhatsappFeedback(
+                        'Zero-login WhatsApp Lease Annexure created! Send directly to your tenant or overseas co-signer.',
+                      );
+                    } finally {
+                      setSharingWhatsapp(false);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#157F56] hover:bg-[#0F6B48] disabled:opacity-50 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  <span>{sharingWhatsapp ? 'Generating…' : 'Send Lease Annexure on WhatsApp'}</span>
+                </button>
+              )}
             </div>
           </div>
+
+          {whatsappLink && (
+            <div className="mt-4 p-4 rounded-xl bg-[#ECFDF5] border border-[#A7F3D0] text-xs text-[#065F46] flex flex-wrap items-center justify-between gap-3">
+              <div className="space-y-0.5 min-w-0">
+                <p className="font-semibold">
+                  {whatsappFeedback || 'Shareable Lease Annexure Ready (No Login Needed)'}
+                </p>
+                <p className="font-mono text-[11px] truncate">{whatsappLink.portalPath}</p>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const fullUrl = `${window.location.origin}${whatsappLink.portalPath}`;
+                    navigator.clipboard?.writeText(fullUrl).catch(() => {});
+                    setWhatsappFeedback('Copied verification link to clipboard.');
+                  }}
+                  className="px-3 py-1.5 text-xs font-medium bg-white text-[#065F46] border border-[#A7F3D0] rounded-lg hover:bg-[#F0FDF4] cursor-pointer"
+                >
+                  Copy Link
+                </button>
+                <a
+                  href={
+                    whatsappLink.whatsappShareUrl ||
+                    `https://wa.me/?text=${encodeURIComponent(
+                      `Verify & acknowledge ${selectedProperty.name} on ProofSnap: ${window.location.origin}${whatsappLink.portalPath}`,
+                    )}`
+                  }
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-[#157F56] hover:bg-[#0F6B48] rounded-lg"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  <span>Open WhatsApp</span>
+                </a>
+              </div>
+            </div>
+          )}
         </div>
 
         <div className="grid lg:grid-cols-12 gap-6 items-start">
@@ -574,6 +656,46 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
                 <option value="commercial">Commercial</option>
               </select>
             </div>
+            <div>
+              <label className="block text-xs font-medium text-[#526071] mb-1">Country / Region</label>
+              <input
+                type="text"
+                value={country}
+                onChange={(e) => setCountry(e.target.value)}
+                placeholder="e.g., United Kingdom, UAE, India, USA"
+                className="w-full px-3 py-2 text-sm border border-[#DCD8CE] rounded-lg focus:outline-none focus:border-[#157F56]"
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-[#526071] mb-1">Property Timezone</label>
+                <select
+                  value={timezone}
+                  onChange={(e) => setTimezone(e.target.value)}
+                  className="w-full px-3 py-2 text-sm border border-[#DCD8CE] rounded-lg focus:outline-none focus:border-[#157F56]"
+                >
+                  {GLOBAL_TIMEZONES.map((tz) => (
+                    <option key={tz.id} value={tz.id}>
+                      {tz.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-[#526071] mb-1">Default Currency</label>
+                <select
+                  value={defaultCurrency}
+                  onChange={(e) => setDefaultCurrency(e.target.value as SupportedCurrency)}
+                  className="w-full px-3 py-2 text-sm border border-[#DCD8CE] rounded-lg focus:outline-none focus:border-[#157F56]"
+                >
+                  {SUPPORTED_CURRENCIES.map((c) => (
+                    <option key={c.code} value={c.code}>
+                      {c.code} ({c.symbol})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
             <div className="md:col-span-2">
               <label className="block text-xs font-medium text-[#526071] mb-1">
                 Optional Tenant Invite Email
@@ -639,6 +761,14 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
                   <div>
                     <p className="text-base font-semibold text-[#0F1E36]">{prop.name}</p>
                     <p className="mt-1 text-xs text-[#526071]">{prop.address}</p>
+                    {(prop.country || prop.timezone) && (
+                      <p className="mt-1.5 inline-flex items-center gap-1 text-[11px] font-mono text-[#6B778C]">
+                        <Globe2 className="w-3 h-3 text-[#D6B26E]" />
+                        <span>
+                          {[prop.country, prop.timezone, prop.defaultCurrency].filter(Boolean).join(' · ')}
+                        </span>
+                      </p>
+                    )}
                   </div>
                   <div className="mt-4 pt-3 border-t border-[#EFECE6] flex items-center justify-between text-xs text-[#6B778C] font-mono tabular-nums">
                     <span>

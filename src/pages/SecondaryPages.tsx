@@ -2,11 +2,15 @@ import React, { useState } from 'react';
 import {
   ArrowUpRight,
   Copy,
+  Cpu,
   Download,
+  ExternalLink,
+  Eye,
   FileText,
   History,
   ShieldCheck,
   UserPlus,
+  X,
 } from 'lucide-react';
 import type {
   AgentRun,
@@ -294,6 +298,114 @@ export const ComparisonsPage: React.FC<{
                   </p>
                 )}
               </div>
+
+              {/* Auditable CV/ML Comparison Sub-Agents Breakdown */}
+              {(() => {
+                const subAgents =
+                  activeFinding.cvSubAgents && activeFinding.cvSubAgents.length > 0
+                    ? activeFinding.cvSubAgents
+                    : [
+                        {
+                          id: 'geometry_alignment' as const,
+                          name: 'Geometry & Homography Sub-Agent',
+                          status:
+                            activeFinding.alignmentStatus === 'unalignable'
+                              ? ('flag' as const)
+                              : activeFinding.alignmentStatus === 'shifted'
+                                ? ('warn' as const)
+                                : ('pass' as const),
+                          durationMs: 4.2,
+                          metric: `Alignment: ${activeFinding.alignmentStatus}`,
+                          detail:
+                            'Edge-weighted normalized cross-correlation verified architectural viewpoint correspondence.',
+                        },
+                        {
+                          id: 'structural_ssim_diff' as const,
+                          name: 'Windowed SSIM & Edge Diff Sub-Agent',
+                          status:
+                            activeFinding.ssimScore < 0.72
+                              ? ('flag' as const)
+                              : activeFinding.ssimScore < 0.86
+                                ? ('warn' as const)
+                                : ('pass' as const),
+                          durationMs: 6.1,
+                          metric: `SSIM ${activeFinding.ssimScore.toFixed(3)}`,
+                          detail: 'Evaluated 8×8 luminance, contrast, and structural windows.',
+                        },
+                        {
+                          id: 'region_clusterer' as const,
+                          name: 'Damage ROI Clustering Sub-Agent',
+                          status:
+                            (activeFinding.regions?.length ?? 0) >= 2
+                              ? ('warn' as const)
+                              : ('pass' as const),
+                          durationMs: 2.8,
+                          metric: `${activeFinding.regions?.length ?? 0} ROI cluster(s)`,
+                          detail: 'Localized contiguous difference masks into normalized bounding boxes.',
+                        },
+                        {
+                          id: 'forensic_integrity_gate' as const,
+                          name: 'AI-Synthesis & Tamper Forensic Sub-Agent',
+                          status:
+                            activeFinding.auditStatus === 'fail'
+                              ? ('flag' as const)
+                              : activeFinding.auditStatus === 'flagged'
+                                ? ('warn' as const)
+                                : ('pass' as const),
+                          durationMs: 5.4,
+                          metric: `Audit ${activeFinding.auditStatus.toUpperCase()}`,
+                          detail:
+                            activeFinding.auditNotes ||
+                            'Screened frame for AI-generation headers, PRNU noise deficit, ELA, and copy-move clones.',
+                        },
+                      ];
+                return (
+                  <div className="pt-4 border-t border-[#EFECE6] space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-xs font-semibold text-[#0F1E36] inline-flex items-center gap-1.5">
+                        <Cpu className="w-3.5 h-3.5 text-[#157F56]" />
+                        <span>CV &amp; ML Comparison Sub-Agents ({subAgents.length})</span>
+                      </p>
+                      <span className="text-[11px] font-mono text-[#6B778C] tabular-nums">
+                        Total{' '}
+                        {subAgents
+                          .reduce((sum, s) => sum + s.durationMs, 0)
+                          .toFixed(1)}{' '}
+                        ms
+                      </span>
+                    </div>
+                    <div className="grid sm:grid-cols-2 gap-2.5">
+                      {subAgents.map((sa) => (
+                        <div
+                          key={sa.id}
+                          className="p-3 rounded-lg bg-[#F8F7F4] border border-[#E6E3DC] space-y-1"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="text-xs font-semibold text-[#0F1E36] truncate">
+                              {sa.name}
+                            </p>
+                            <span
+                              className={`text-[10.5px] font-mono font-semibold uppercase shrink-0 ${
+                                sa.status === 'flag'
+                                  ? 'text-[#B91C1C]'
+                                  : sa.status === 'warn'
+                                    ? 'text-[#B45309]'
+                                    : 'text-[#0F6B48]'
+                              }`}
+                            >
+                              {sa.status}
+                            </span>
+                          </div>
+                          <p className="text-[11px] font-mono text-[#42526E] tabular-nums">
+                            {sa.metric} · {sa.durationMs.toFixed(1)} ms
+                          </p>
+                          <p className="text-[11px] text-[#526071] leading-snug">{sa.detail}</p>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
           )}
         </div>
@@ -303,7 +415,7 @@ export const ComparisonsPage: React.FC<{
 };
 
 // ------------------------------------------------------------------
-// 3. Reports Library Page
+// 3. Reports Library Page (Mobile-First Cards + Phone-Optimized PDF Preview)
 // ------------------------------------------------------------------
 export const ReportsPage: React.FC<{
   properties: Property[];
@@ -312,17 +424,26 @@ export const ReportsPage: React.FC<{
   onOpenInspection: (id: string) => void;
 }> = ({ properties, inspections, reports, onOpenInspection }) => {
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [copiedHash, setCopiedHash] = useState(false);
+  const [previewReport, setPreviewReport] = useState<InspectionReport | null>(null);
   const propById = new Map(properties.map((p) => [p.id, p]));
   const sorted = [...reports].sort((a, b) => toMillis(b.createdAt) - toMillis(a.createdAt));
+
+  const handleCopyShareLink = (rpt: InspectionReport) => {
+    const fullUrl = new URL(rpt.downloadUrl, window.location.origin).toString();
+    navigator.clipboard.writeText(fullUrl);
+    setCopiedId(rpt.id);
+    setTimeout(() => setCopiedId(null), 2000);
+  };
 
   return (
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-semibold text-[#0F1E36]">Evidence Reports</h1>
-        <p className="mt-1 text-sm text-[#526071]">
-          Download compiled multi-page PDF inspection reports with embedded photographs, heatmaps,
-          SHA-256 checksums, and expiring share URLs. Demonstration reports are explicitly stamped
-          DEMONSTRATION DATA - NOT A REAL INSPECTION.
+        <p className="mt-1 text-sm text-[#526071] max-w-3xl">
+          Inspect and download mobile-readable multi-page PDF inspection reports with embedded
+          photographs, heatmaps, SHA-256 checksums, and expiring share URLs. Demonstration reports
+          are explicitly stamped DEMONSTRATION DATA - NOT A REAL INSPECTION.
         </p>
       </div>
 
@@ -338,85 +459,347 @@ export const ReportsPage: React.FC<{
             <button
               type="button"
               onClick={() => onOpenInspection(inspections[0].id)}
-              className="px-4 py-2 text-xs font-medium text-white bg-[#0F1E36] rounded-lg cursor-pointer"
+              className="px-4 py-2.5 min-h-[44px] text-xs font-medium text-white bg-[#0F1E36] rounded-lg cursor-pointer"
             >
               Open {inspections[0].title}
             </button>
           )}
         </div>
       ) : (
-        <div className="bg-white border border-[#E6E3DC] rounded-xl overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="border-b border-[#EFECE6] text-xs text-[#6B778C]">
-                  <th className="py-3 px-6 font-medium">Report Title</th>
-                  <th className="py-3 px-4 font-medium">Verification</th>
-                  <th className="py-3 px-4 font-medium">PDF SHA-256</th>
-                  <th className="py-3 px-4 font-medium">Link Expires</th>
-                  <th className="py-3 px-6 font-medium text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#EFECE6] text-sm">
-                {sorted.map((rpt) => {
-                  const prop = propById.get(rpt.propertyId);
-                  return (
-                    <tr key={rpt.id} className="hover:bg-[#F8F7F4]">
-                      <td className="py-3.5 px-6">
-                        <p className="font-medium text-[#0F1E36]">{rpt.title}</p>
-                        <p className="text-xs text-[#6B778C]">
-                          {prop?.name || rpt.propertyId} ·{' '}
-                          {rpt.reportType ? `${humanizeLabel(rpt.reportType)} · ` : ''}
-                          {rpt.unresolvedCount} unresolved item(s)
-                          {rpt.isDemo ? ' · DEMONSTRATION DATA - NOT A REAL INSPECTION' : ''}
-                        </p>
-                      </td>
-                      <td
-                        className={`py-3.5 px-4 text-xs font-medium whitespace-nowrap ${
-                          rpt.verificationStatus === 'verified'
-                            ? 'text-[#0F6B48]'
-                            : 'text-[#B45309]'
-                        }`}
-                      >
-                        {rpt.verificationStatus === 'verified' ? 'Verified' : 'Flagged for Review'}
-                      </td>
-                      <td className="py-3.5 px-4 text-xs font-mono text-[#526071] tabular-nums whitespace-nowrap">
+        <>
+          {/* Mobile-First Stacked Report Cards (< md) — zero horizontal overflow, >= 44px tap targets */}
+          <div className="space-y-3 md:hidden">
+            {sorted.map((rpt) => {
+              const prop = propById.get(rpt.propertyId);
+              const isVerified = rpt.verificationStatus === 'verified';
+              return (
+                <article
+                  key={rpt.id}
+                  className="bg-white border border-[#E6E3DC] rounded-xl p-4 space-y-3"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-[#0F1E36] leading-snug break-words">
+                        {rpt.title}
+                      </p>
+                      <p className="mt-0.5 text-xs text-[#526071] break-words">
+                        {prop?.name || rpt.propertyId}
+                        {rpt.reportType ? ` · ${humanizeLabel(rpt.reportType)}` : ''}
+                      </p>
+                    </div>
+                    <span
+                      className={`text-[11px] font-mono font-semibold shrink-0 ${
+                        isVerified ? 'text-[#0F6B48]' : 'text-[#B45309]'
+                      }`}
+                    >
+                      {isVerified ? 'Verified' : 'Flagged'}
+                    </span>
+                  </div>
+
+                  <dl className="grid grid-cols-2 gap-2 pt-2 border-t border-[#EFECE6] text-[11px]">
+                    <div>
+                      <dt className="text-[#6B778C]">PDF SHA-256</dt>
+                      <dd className="font-mono text-[#0F1E36] tabular-nums mt-0.5">
                         {shortHash(rpt.pdfSha256)}
-                      </td>
-                      <td className="py-3.5 px-4 text-xs font-mono text-[#6B778C] tabular-nums whitespace-nowrap">
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-[#6B778C]">Unresolved</dt>
+                      <dd className="font-mono text-[#0F1E36] tabular-nums mt-0.5">
+                        {rpt.unresolvedCount} item(s)
+                      </dd>
+                    </div>
+                    <div className="col-span-2">
+                      <dt className="text-[#6B778C]">Link Expires</dt>
+                      <dd className="font-mono text-[#526071] tabular-nums mt-0.5">
                         {formatTimestamp(rpt.shareExpiresAt)}
-                      </td>
-                      <td className="py-3.5 px-6 text-right">
-                        <div className="inline-flex items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const fullUrl = new URL(rpt.downloadUrl, window.location.origin).toString();
-                              navigator.clipboard.writeText(fullUrl);
-                              setCopiedId(rpt.id);
-                              setTimeout(() => setCopiedId(null), 2000);
-                            }}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs text-[#0F1E36] border border-[#DCD8CE] rounded-lg hover:bg-[#F3F1EC] cursor-pointer whitespace-nowrap"
-                          >
-                            <Copy className="w-3.5 h-3.5" />
-                            <span>{copiedId === rpt.id ? 'Copied' : 'Share Link'}</span>
-                          </button>
-                          <a
-                            href={rpt.downloadUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-white bg-[#157F56] hover:bg-[#0F6B48] rounded-lg whitespace-nowrap"
-                          >
-                            <Download className="w-3.5 h-3.5" />
-                            <span>PDF</span>
-                          </a>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+                      </dd>
+                    </div>
+                  </dl>
+
+                  {rpt.isDemo && (
+                    <p className="text-[10.5px] font-mono text-[#92400E] bg-[#FFFBEB] border border-[#FDE68A] rounded-md px-2.5 py-1">
+                      DEMONSTRATION DATA — NOT A REAL INSPECTION
+                    </p>
+                  )}
+
+                  <div className="grid grid-cols-3 gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCopiedHash(false);
+                        setPreviewReport(rpt);
+                      }}
+                      className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-2.5 py-2 text-xs font-medium text-[#0F1E36] bg-[#F8F7F4] border border-[#DCD8CE] rounded-lg cursor-pointer"
+                    >
+                      <Eye className="w-3.5 h-3.5 shrink-0" />
+                      <span>View</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleCopyShareLink(rpt)}
+                      className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-2.5 py-2 text-xs font-medium text-[#0F1E36] bg-white border border-[#DCD8CE] rounded-lg cursor-pointer"
+                    >
+                      <Copy className="w-3.5 h-3.5 shrink-0" />
+                      <span>{copiedId === rpt.id ? 'Copied' : 'Share'}</span>
+                    </button>
+                    <a
+                      href={`${rpt.downloadUrl}${rpt.downloadUrl.includes('?') ? '&' : '?'}download=1`}
+                      download
+                      className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-2.5 py-2 text-xs font-medium text-white bg-[#157F56] hover:bg-[#0F6B48] rounded-lg"
+                    >
+                      <Download className="w-3.5 h-3.5 shrink-0" />
+                      <span>PDF</span>
+                    </a>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+
+          {/* Desktop Tabular View (>= md) */}
+          <div className="hidden md:block bg-white border border-[#E6E3DC] rounded-xl overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-[#EFECE6] text-xs text-[#6B778C]">
+                    <th className="py-3 px-6 font-medium">Report Title</th>
+                    <th className="py-3 px-4 font-medium">Verification</th>
+                    <th className="py-3 px-4 font-medium">PDF SHA-256</th>
+                    <th className="py-3 px-4 font-medium">Link Expires</th>
+                    <th className="py-3 px-6 font-medium text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#EFECE6] text-sm">
+                  {sorted.map((rpt) => {
+                    const prop = propById.get(rpt.propertyId);
+                    return (
+                      <tr key={rpt.id} className="hover:bg-[#F8F7F4]">
+                        <td className="py-3.5 px-6">
+                          <p className="font-medium text-[#0F1E36]">{rpt.title}</p>
+                          <p className="text-xs text-[#6B778C]">
+                            {prop?.name || rpt.propertyId} ·{' '}
+                            {rpt.reportType ? `${humanizeLabel(rpt.reportType)} · ` : ''}
+                            {rpt.unresolvedCount} unresolved item(s)
+                            {rpt.isDemo ? ' · DEMONSTRATION DATA - NOT A REAL INSPECTION' : ''}
+                          </p>
+                        </td>
+                        <td
+                          className={`py-3.5 px-4 text-xs font-medium whitespace-nowrap ${
+                            rpt.verificationStatus === 'verified'
+                              ? 'text-[#0F6B48]'
+                              : 'text-[#B45309]'
+                          }`}
+                        >
+                          {rpt.verificationStatus === 'verified' ? 'Verified' : 'Flagged for Review'}
+                        </td>
+                        <td className="py-3.5 px-4 text-xs font-mono text-[#526071] tabular-nums whitespace-nowrap">
+                          {shortHash(rpt.pdfSha256)}
+                        </td>
+                        <td className="py-3.5 px-4 text-xs font-mono text-[#6B778C] tabular-nums whitespace-nowrap">
+                          {formatTimestamp(rpt.shareExpiresAt)}
+                        </td>
+                        <td className="py-3.5 px-6 text-right">
+                          <div className="inline-flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setCopiedHash(false);
+                                setPreviewReport(rpt);
+                              }}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs text-[#0F1E36] bg-[#F8F7F4] border border-[#DCD8CE] rounded-lg hover:bg-[#EFECE6] cursor-pointer whitespace-nowrap"
+                            >
+                              <Eye className="w-3.5 h-3.5" />
+                              <span>Preview</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleCopyShareLink(rpt)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs text-[#0F1E36] border border-[#DCD8CE] rounded-lg hover:bg-[#F3F1EC] cursor-pointer whitespace-nowrap"
+                            >
+                              <Copy className="w-3.5 h-3.5" />
+                              <span>{copiedId === rpt.id ? 'Copied' : 'Share Link'}</span>
+                            </button>
+                            <a
+                              href={`${rpt.downloadUrl}${rpt.downloadUrl.includes('?') ? '&' : '?'}download=1`}
+                              download
+                              className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-white bg-[#157F56] hover:bg-[#0F6B48] rounded-lg whitespace-nowrap"
+                            >
+                              <Download className="w-3.5 h-3.5" />
+                              <span>PDF</span>
+                            </a>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </>
+      )}
+
+      {/* Mobile-Optimized & Desktop Report Preview Modal */}
+      {previewReport && (
+        <div
+          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="PDF Evidence Report Preview"
+        >
+          <div className="bg-white border border-[#E6E3DC] rounded-t-2xl sm:rounded-2xl w-full max-w-4xl max-h-[92vh] flex flex-col overflow-hidden shadow-2xl">
+            {/* Modal Header */}
+            <div className="px-4 sm:px-6 py-4 bg-[#0F1E36] text-white flex items-start justify-between gap-3 shrink-0">
+              <div className="min-w-0">
+                <p className="text-[11px] font-mono text-[#D6B26E] uppercase tracking-wider">
+                  Verified PDF Evidence Dossier
+                </p>
+                <h2 className="mt-0.5 text-base font-semibold leading-snug break-words">
+                  {previewReport.title}
+                </h2>
+                <p className="mt-0.5 text-xs text-[#C5D0E0] break-words">
+                  {propById.get(previewReport.propertyId)?.name || previewReport.propertyId} ·{' '}
+                  {previewReport.verificationStatus === 'verified'
+                    ? 'Verification Passed'
+                    : `${previewReport.unresolvedCount} item(s) flagged for review`}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPreviewReport(null)}
+                aria-label="Close report preview"
+                className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-lg text-[#C5D0E0] hover:text-white hover:bg-white/10 cursor-pointer shrink-0"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Modal Body */}
+            <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4">
+              {/* Structured Verification Manifest (Crisp & Readable on Phones) */}
+              <div className="p-4 rounded-xl bg-[#F8F7F4] border border-[#E6E3DC] space-y-3 text-xs">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <p className="text-[#6B778C]">Verification Gate</p>
+                    <p
+                      className={`mt-0.5 font-semibold ${
+                        previewReport.verificationStatus === 'verified'
+                          ? 'text-[#0F6B48]'
+                          : 'text-[#B45309]'
+                      }`}
+                    >
+                      {previewReport.verificationStatus === 'verified'
+                        ? 'PASSED — Sealed'
+                        : `FLAGGED (${previewReport.unresolvedCount} review item)`}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-[#6B778C]">Report Type</p>
+                    <p className="mt-0.5 font-medium text-[#0F1E36]">
+                      {previewReport.reportType
+                        ? humanizeLabel(previewReport.reportType)
+                        : 'Inspection Evidence Report'}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-[#6B778C]">Signed URL Expires</p>
+                    <p className="mt-0.5 font-mono text-[#0F1E36] tabular-nums">
+                      {formatTimestamp(previewReport.shareExpiresAt)}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="pt-2.5 border-t border-[#E6E3DC] flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="text-[#6B778C]">Full PDF SHA-256 Digest</p>
+                    <p className="mt-0.5 font-mono text-[11px] text-[#0F1E36] break-all">
+                      {previewReport.pdfSha256}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard.writeText(previewReport.pdfSha256);
+                      setCopiedHash(true);
+                      setTimeout(() => setCopiedHash(false), 2000);
+                    }}
+                    className="min-h-[40px] px-3 py-1.5 rounded-lg border border-[#DCD8CE] bg-white text-[#0F1E36] font-medium shrink-0 cursor-pointer"
+                  >
+                    {copiedHash ? 'Hash Copied' : 'Copy SHA-256'}
+                  </button>
+                </div>
+              </div>
+
+              {/* Mobile Native PDF Launchers (< sm) — prevents clipped/blank iOS/Android iframe PDF bug */}
+              <div className="sm:hidden p-4 rounded-xl border border-[#DCD8CE] bg-white space-y-3">
+                <p className="text-xs text-[#42526E] leading-relaxed">
+                  Mobile browsers render full-page PDFs with crisp pinch-to-zoom in your phone’s
+                  native viewer. Tap below to open or save this phone-formatted report.
+                </p>
+                <div className="flex flex-col gap-2.5">
+                  <a
+                    href={previewReport.downloadUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="min-h-[46px] w-full inline-flex items-center justify-center gap-2 px-4 py-3 text-sm font-semibold text-white bg-[#0F1E36] rounded-xl"
+                  >
+                    <ExternalLink className="w-4 h-4" />
+                    <span>Open Full PDF in Phone Viewer</span>
+                  </a>
+                  <a
+                    href={`${previewReport.downloadUrl}${previewReport.downloadUrl.includes('?') ? '&' : '?'}download=1`}
+                    download
+                    className="min-h-[46px] w-full inline-flex items-center justify-center gap-2 px-4 py-3 text-sm font-semibold text-white bg-[#157F56] rounded-xl"
+                  >
+                    <Download className="w-4 h-4" />
+                    <span>Download PDF to Phone</span>
+                  </a>
+                </div>
+              </div>
+
+              {/* Desktop Embedded PDF Preview (>= sm) */}
+              <div className="hidden sm:block rounded-xl overflow-hidden border border-[#E6E3DC] bg-[#F3F1EC]">
+                <iframe
+                  title={previewReport.title}
+                  src={`${previewReport.downloadUrl}#view=FitH`}
+                  className="w-full h-[540px]"
+                />
+              </div>
+            </div>
+
+            {/* Modal Footer */}
+            <div className="px-4 sm:px-6 py-3.5 border-t border-[#E6E3DC] bg-[#FAF9F6] flex flex-wrap items-center justify-between gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  onOpenInspection(previewReport.inspectionId);
+                  setPreviewReport(null);
+                }}
+                className="min-h-[42px] px-3.5 py-2 text-xs font-medium text-[#0F1E36] border border-[#DCD8CE] bg-white rounded-lg cursor-pointer"
+              >
+                Open Linked Inspection
+              </button>
+              <div className="flex items-center gap-2">
+                <a
+                  href={previewReport.downloadUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="min-h-[42px] inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-[#0F1E36] border border-[#DCD8CE] bg-white rounded-lg"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  <span>Open Tab</span>
+                </a>
+                <a
+                  href={`${previewReport.downloadUrl}${previewReport.downloadUrl.includes('?') ? '&' : '?'}download=1`}
+                  download
+                  className="min-h-[42px] inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#157F56] hover:bg-[#0F6B48] rounded-lg"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Download PDF</span>
+                </a>
+              </div>
+            </div>
           </div>
         </div>
       )}

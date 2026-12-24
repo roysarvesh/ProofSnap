@@ -1,4 +1,5 @@
-import type { DiffRegion } from '../../src/types/domain';
+import { performance } from 'node:perf_hooks';
+import type { CvSubAgentTrace, DiffRegion } from '../../src/types/domain';
 import { encodePngBuffer, resizeRGBA, toGrayscaleLuma, type RGBAImage } from './imageCodec';
 
 export interface VisionComparisonResult {
@@ -12,6 +13,7 @@ export interface VisionComparisonResult {
   regions: DiffRegion[];
   heatmapPng: Buffer;
   summaryNote: string;
+  cvSubAgents: CvSubAgentTrace[];
 }
 
 const ANALYSIS_W = 256;
@@ -161,6 +163,7 @@ export function compareRoomPhotographs(
   baselineImg: RGBAImage,
   currentImg: RGBAImage,
 ): VisionComparisonResult {
+  const tAlign0 = performance.now();
   const baseResized = resizeRGBA(baselineImg, ANALYSIS_W, ANALYSIS_H);
   const currResized = resizeRGBA(currentImg, ANALYSIS_W, ANALYSIS_H);
 
@@ -175,15 +178,19 @@ export function compareRoomPhotographs(
   ) {
     alignmentStatus = 'shifted';
   }
+  const alignMs = Number((performance.now() - tAlign0).toFixed(2));
 
+  const tPhoto0 = performance.now();
   const baseGray = toGrayscaleLuma(baseResized);
   const currGrayRaw = toGrayscaleLuma(currResized);
   const { normalized: currGray, lightingDelta } = normalizeLuminanceToReference(
     currGrayRaw,
     baseGray,
   );
+  const photoMs = Number((performance.now() - tPhoto0).toFixed(2));
 
   // Windowed 8x8 SSIM across aligned overlapping grid
+  const tSsim0 = performance.now();
   const blockSize = 8;
   const cols = Math.floor(ANALYSIS_W / blockSize);
   const rows = Math.floor(ANALYSIS_H / blockSize);
@@ -254,8 +261,10 @@ export function compareRoomPhotographs(
   }
 
   const ssimScore = Number((validBlocks > 0 ? ssimAccum / validBlocks : 0).toFixed(3));
+  const ssimMs = Number((performance.now() - tSsim0).toFixed(2));
 
   // Adaptive threshold to ignore minor JPEG noise and soft shadows
+  const tCluster0 = performance.now();
   const threshold = alignmentStatus === 'shifted' ? 0.38 : 0.28;
   const activeMask = new Uint8Array(cols * rows);
   let activeCount = 0;
@@ -377,6 +386,77 @@ export function compareRoomPhotographs(
     data: heatData,
   });
 
+  const clusterMs = Number((performance.now() - tCluster0).toFixed(2));
+
+  const tPolicy0 = performance.now();
+  const policyStatus: 'pass' | 'warn' | 'flag' =
+    alignmentStatus === 'unalignable'
+      ? 'flag'
+      : ssimScore < 0.78 && regions.length > 0
+        ? 'warn'
+        : 'pass';
+  const policyDetail =
+    alignmentStatus === 'unalignable'
+      ? 'Viewpoint correlation below 0.30; gated as UNCERTAIN to prevent false damage attribution.'
+      : ssimScore < 0.78 && regions.length > 0
+        ? `Localized structural divergence across ${changedAreaPercent}% surface area (${regions.length} clustered ROI); routed for semantic wear-vs-damage review.`
+        : 'Surface geometry matches baseline within normal lighting and wear tolerance.';
+  const policyMs = Number((performance.now() - tPolicy0).toFixed(2));
+
+  const cvSubAgents: CvSubAgentTrace[] = [
+    {
+      id: 'geometry_alignment',
+      name: 'Geometry & Homography Sub-Agent',
+      status:
+        alignmentStatus === 'unalignable'
+          ? 'flag'
+          : alignmentStatus === 'shifted'
+            ? 'warn'
+            : 'pass',
+      durationMs: alignMs,
+      metric: `NCC ${alignment.correlation.toFixed(3)} · Δ(${shiftX}, ${shiftY})px`,
+      detail: `Edge-weighted normalized cross-correlation locked onto room architecture (${alignmentStatus}).`,
+    },
+    {
+      id: 'photometric_norm',
+      name: 'Photometric Illumination Sub-Agent',
+      status: lightingDelta > 38 ? 'warn' : 'pass',
+      durationMs: photoMs,
+      metric: `ΔLuma ${lightingDelta.toFixed(1)}`,
+      detail:
+        lightingDelta > 38
+          ? 'Significant ambient exposure shift compensated via gain-clamped z-score normalization.'
+          : 'Daylight/exposure variance normalized cleanly to baseline luminance distribution.',
+    },
+    {
+      id: 'structural_ssim_diff',
+      name: 'Windowed SSIM & Edge Diff Sub-Agent',
+      status: ssimScore < 0.72 ? 'flag' : ssimScore < 0.86 ? 'warn' : 'pass',
+      durationMs: ssimMs,
+      metric: `SSIM ${ssimScore.toFixed(3)}`,
+      detail: `Evaluated ${validBlocks} aligned 8×8 luminance/contrast/structure windows across the room frame.`,
+    },
+    {
+      id: 'region_clusterer',
+      name: 'Damage ROI Clustering Sub-Agent',
+      status: regions.length >= 2 ? 'warn' : 'pass',
+      durationMs: clusterMs,
+      metric: `${regions.length} ROI · ${changedAreaPercent}% area`,
+      detail:
+        regions.length > 0
+          ? `Connected-component clustering localized ${regions.length} bounded change region(s) and rendered PNG heatmap.`
+          : 'No contiguous structural difference clusters exceeded adaptive noise threshold.',
+    },
+    {
+      id: 'policy_wear_classifier',
+      name: 'Normal-Wear vs Damage Policy Sub-Agent',
+      status: policyStatus,
+      durationMs: policyMs,
+      metric: policyStatus === 'pass' ? 'Within Baseline' : policyStatus === 'warn' ? 'Change Escalated' : 'Uncertain Gate',
+      detail: policyDetail,
+    },
+  ];
+
   const summaryNote =
     alignmentStatus === 'unalignable'
       ? `Camera viewpoint or room mismatch prevented reliable alignment (NCC ${alignment.correlation}). Manual review required.`
@@ -393,5 +473,6 @@ export function compareRoomPhotographs(
     regions,
     heatmapPng,
     summaryNote,
+    cvSubAgents,
   };
 }

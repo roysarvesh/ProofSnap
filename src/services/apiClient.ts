@@ -34,10 +34,18 @@ import type {
   SupportCategoryId,
   SupportFeedback,
   SupportPreferredChannel,
+  SupportedCurrency,
   UserProfile,
   VisualFinding,
 } from '../types/domain';
 import type { OrchestrationResponse } from '../../server/orchestration/types';
+import type {
+  AgenticCfoBriefing,
+  CashflowProjectionBucket,
+  CfoSubAgentReport,
+  CurrencyExposureRow,
+  StripeProductRecommendation,
+} from '../../server/cfo/agenticCfoService';
 import type { WorkspaceData } from './firestoreService';
 
 // Demo session bearer token held strictly in JS memory (never persisted in localStorage/sessionStorage)
@@ -622,7 +630,7 @@ export async function generateInspectionPdf(params: {
 export async function createDemoDepositDemand(params: {
   propertyId: string;
   leaseReference: string;
-  currency: 'INR' | 'USD' | 'GBP';
+  currency: SupportedCurrency;
   monthlyRent: number;
   demandedAmount: number;
   custodyType: DepositCustodyType;
@@ -827,7 +835,7 @@ export async function createInsuranceClaim(params: {
   insurerName: string;
   policyholderName?: string;
   perilType: InsurancePerilType;
-  currency: 'INR' | 'USD' | 'GBP';
+  currency: SupportedCurrency;
   coverageLimit: number;
   deductibleAmount: number;
   claimedAmount: number;
@@ -942,6 +950,11 @@ export async function saveDemoPayoutAccount(params: {
   bankName?: string;
   accountNumber?: string;
   ifscCode?: string;
+  ibanNumber?: string;
+  swiftBic?: string;
+  routingNumber?: string;
+  countryCode?: string;
+  currency?: SupportedCurrency;
   accountType?: BankAccountType;
   preferredMethod: PayoutPreferredRail;
 }): Promise<PayoutAccount> {
@@ -952,7 +965,7 @@ export async function saveDemoPayoutAccount(params: {
     body: JSON.stringify(params),
   });
   const data = await res.json();
-  if (!res.ok) throw new Error(data.error || 'Unable to save UPI / Bank payout details.');
+  if (!res.ok) throw new Error(data.error || 'Unable to save global payout details.');
   return data;
 }
 
@@ -961,7 +974,7 @@ export async function createDemoRentTransaction(params: {
   direction: RentTransactionDirection;
   category: RentTransactionCategory;
   billingPeriod: string;
-  currency: 'INR' | 'USD' | 'GBP';
+  currency: SupportedCurrency;
   amountDue: number;
   lateFee?: number;
   dueDate?: string;
@@ -1020,7 +1033,7 @@ export interface GatewayQrIntentResponse {
   upiId: string;
   payeeName: string;
   amount: number;
-  currency: 'INR' | 'USD' | 'GBP';
+  currency: SupportedCurrency;
   upiUri: string;
   qrDataUrl: string;
   expiresAt: string;
@@ -1041,12 +1054,93 @@ export interface GatewayCheckoutResponse {
   deposit?: SecurityDepositLedger;
 }
 
+export interface StripeStatusResponse {
+  configured: boolean;
+  mode: 'live' | 'test' | 'unconfigured';
+  keySource?: 'STRIPE_SECRET_KEY' | 'CFO_KEY' | 'none';
+  webhookSigningConfigured: boolean;
+  supportedCurrencies: SupportedCurrency[];
+  publishableKeyHint: string | null;
+}
+
+export interface StripeCheckoutSessionResponse {
+  sessionId: string;
+  url: string;
+  mode: 'live' | 'test';
+  currency: SupportedCurrency;
+  amount: number;
+}
+
+export interface StripeVerifySessionResponse {
+  paid: boolean;
+  sessionId: string;
+  paymentIntentId: string | null;
+  status: string;
+  paymentStatus: string;
+  amount: number;
+  currency: SupportedCurrency;
+  targetType: 'rent' | 'deposit';
+  targetId: string;
+  propertyId: string;
+  receiptHash: string;
+  settledAt: string;
+  rentTransaction?: RentTransaction;
+  deposit?: SecurityDepositLedger;
+}
+
+export async function fetchStripeStatus(): Promise<StripeStatusResponse> {
+  const headers = await getAuthHeaders();
+  const res = await fetch('/api/v1/payments/stripe/status', { headers });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Unable to check Stripe payment configuration.');
+  return data;
+}
+
+export async function createStripeCheckoutSession(params: {
+  targetType: 'rent' | 'deposit';
+  targetId: string;
+  propertyId: string;
+  amount: number;
+  currency: SupportedCurrency;
+  title: string;
+  subtitle?: string;
+  customerEmail?: string;
+}): Promise<StripeCheckoutSessionResponse> {
+  const headers = await getAuthHeaders();
+  const res = await fetch('/api/v1/payments/stripe/checkout-session', {
+    method: 'POST',
+    headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify(params),
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    const err = new Error(data.error || 'Unable to start Stripe Checkout.') as Error & {
+      requiresStripeKey?: boolean;
+    };
+    err.requiresStripeKey = Boolean(data.requiresStripeKey);
+    throw err;
+  }
+  return data;
+}
+
+export async function verifyStripeCheckoutSessionApi(
+  sessionId: string,
+): Promise<StripeVerifySessionResponse> {
+  const headers = await getAuthHeaders();
+  const res = await fetch(`/api/v1/payments/stripe/verify-session/${encodeURIComponent(sessionId)}`, {
+    headers,
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Unable to verify Stripe payment session.');
+  return data;
+}
+
 export async function createGatewayQrIntent(params: {
   targetType: 'rent' | 'deposit';
   targetId: string;
   propertyId: string;
   amount: number;
-  currency: 'INR' | 'USD' | 'GBP';
+  currency: SupportedCurrency;
   payeeName?: string;
   upiId?: string;
   note?: string;
@@ -1067,7 +1161,7 @@ export async function executePaymentGatewayCheckout(params: {
   targetId: string;
   propertyId: string;
   amount: number;
-  currency: 'INR' | 'USD' | 'GBP';
+  currency: SupportedCurrency;
   method: 'upi_qr' | 'credit_card' | 'debit_card';
   gatewaySessionId?: string;
   upiReference?: string;
@@ -1122,6 +1216,8 @@ export async function updateDemoUserProfile(params: {
   organization?: string;
   phone?: string;
   city?: string;
+  country?: string;
+  timezone?: string;
   preferredLanguage?: string;
   supportChannelPreference?: SupportPreferredChannel;
 }): Promise<{ profile: UserProfile }> {
@@ -1187,7 +1283,55 @@ export async function submitSupportFeedbackApi(params: {
   return data;
 }
 
-export type { AgentRun };
+export interface CfoAskApiResponse {
+  answer: string;
+  citedAgents: string[];
+  modelUsed: string;
+  latencyMs: number;
+  stripeConnected: boolean;
+  stripeMode: 'live' | 'test' | 'unconfigured';
+}
+
+export async function fetchAgenticCfoBriefing(): Promise<AgenticCfoBriefing> {
+  const headers = await getAuthHeaders();
+  const res = await fetch('/api/v1/cfo/briefing', { headers });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Unable to load Agentic CFO briefing.');
+  return data;
+}
+
+export async function runAgenticCfoSweep(): Promise<AgenticCfoBriefing> {
+  const headers = await getAuthHeaders();
+  const res = await fetch('/api/v1/cfo/run-agents', {
+    method: 'POST',
+    headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify({}),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Unable to run Agentic CFO sub-agents.');
+  return data;
+}
+
+export async function askAgenticCfo(question: string): Promise<CfoAskApiResponse> {
+  const headers = await getAuthHeaders();
+  const res = await fetch('/api/v1/cfo/ask', {
+    method: 'POST',
+    headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ question }),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Agentic CFO advisor could not answer right now.');
+  return data;
+}
+
+export type {
+  AgentRun,
+  AgenticCfoBriefing,
+  CashflowProjectionBucket,
+  CfoSubAgentReport,
+  CurrencyExposureRow,
+  StripeProductRecommendation,
+};
 
 
 

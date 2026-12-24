@@ -15,7 +15,16 @@ import {
   type RentPaymentRail,
   type RentTransaction,
   type SecurityDepositLedger,
+  type SupportedCurrency,
 } from '../../src/types/domain';
+import {
+  createGlobalStripeCheckoutSession,
+  getStripeConfigurationStatus,
+  resolveTrustedAppOrigin,
+  verifyStripeCheckoutSession,
+} from '../payments/stripeService';
+
+const GLOBAL_CURRENCY_ENUM = z.enum(['USD', 'EUR', 'GBP', 'INR', 'AED', 'SGD', 'AUD', 'CAD']);
 
 const GATEWAY_HMAC_SECRET =
   process.env.PROOFSNAP_GATEWAY_SECRET?.trim() ||
@@ -71,10 +80,21 @@ const QrIntentSchema = z.object({
   targetId: z.string().min(1).max(128),
   propertyId: z.string().min(1).max(128),
   amount: z.number().positive().max(100_000_000),
-  currency: z.enum(['INR', 'USD', 'GBP']).default('INR'),
+  currency: GLOBAL_CURRENCY_ENUM.default('INR'),
   payeeName: z.string().trim().min(1).max(120).optional(),
   upiId: z.string().trim().max(100).optional(),
   note: z.string().trim().max(120).optional(),
+});
+
+const StripeCheckoutRequestSchema = z.object({
+  targetType: z.enum(['rent', 'deposit']),
+  targetId: z.string().min(1).max(128),
+  propertyId: z.string().min(1).max(128),
+  propertyName: z.string().trim().min(1).max(160).default('ProofSnap Property'),
+  title: z.string().trim().min(1).max(160).default('Lease Payment'),
+  amount: z.number().positive().max(100_000_000),
+  currency: GLOBAL_CURRENCY_ENUM.default('USD'),
+  customerEmail: z.string().trim().email().max(254).optional(),
 });
 
 const GatewayCheckoutSchema = z
@@ -83,7 +103,7 @@ const GatewayCheckoutSchema = z
     targetId: z.string().min(1).max(128),
     propertyId: z.string().min(1).max(128),
     amount: z.number().positive().max(100_000_000),
-    currency: z.enum(['INR', 'USD', 'GBP']).default('INR'),
+    currency: GLOBAL_CURRENCY_ENUM.default('INR'),
     method: z.enum(['upi_qr', 'credit_card', 'debit_card']),
     gatewaySessionId: z.string().trim().max(64).optional(),
     upiReference: z.string().trim().max(120).optional(),
@@ -140,6 +160,95 @@ const GatewayCheckoutSchema = z
   });
 
 export function registerPaymentGatewayRoutes(router: express.Router): void {
+  // ------------------------------------------------------------------
+  // 0. STRIPE GLOBAL STATUS, CHECKOUT SESSION & RETURN VERIFICATION
+  // ------------------------------------------------------------------
+  router.get('/v1/payments/stripe/status', (_req, res) => {
+    res.json(getStripeConfigurationStatus());
+  });
+
+  router.post('/v1/payments/stripe/checkout-session', requireAuthOrDemo, async (req, res) => {
+    const parsed = StripeCheckoutRequestSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        error: parsed.error.issues[0]?.message || 'Invalid Stripe checkout request.',
+      });
+      return;
+    }
+
+    if (!req.authUser) {
+      res.status(401).json({ error: 'Authentication required.' });
+      return;
+    }
+
+    if (req.authUser.isDemo) {
+      const state = await ensureDemoDatasetLoaded();
+      const property = state.properties.find((p) => p.id === parsed.data.propertyId);
+      if (!property || !property.participantIds.includes(req.authUser.uid)) {
+        res.status(403).json({ error: 'Access denied for this property.' });
+        return;
+      }
+    }
+
+    const status = getStripeConfigurationStatus();
+    if (!status.configured) {
+      res.status(503).json({
+        error:
+          'Stripe API key is not configured yet. Add STRIPE_SECRET_KEY in Settings > Secrets to launch live global Stripe Checkout.',
+        requiresStripeKey: true,
+      });
+      return;
+    }
+
+    try {
+      const origin = resolveTrustedAppOrigin(req.get('host'), req.protocol);
+      const created = await createGlobalStripeCheckoutSession({
+        origin,
+        targetType: parsed.data.targetType,
+        targetId: parsed.data.targetId,
+        propertyId: parsed.data.propertyId,
+        propertyName: parsed.data.propertyName,
+        title: parsed.data.title,
+        amount: parsed.data.amount,
+        currency: parsed.data.currency as SupportedCurrency,
+        customerEmail: parsed.data.customerEmail || req.authUser.email,
+        payerUid: req.authUser.uid,
+        payerName: req.authUser.name || req.authUser.email || 'ProofSnap User',
+        payerRole: req.authUser.role || 'tenant',
+        isDemo: Boolean(req.authUser.isDemo),
+      });
+      res.status(201).json(created);
+    } catch (err) {
+      res.status(502).json({
+        error: err instanceof Error ? err.message : 'Unable to create Stripe Checkout session.',
+      });
+    }
+  });
+
+  router.get('/v1/payments/stripe/verify-session/:sessionId', requireAuthOrDemo, async (req, res) => {
+    if (!req.authUser) {
+      res.status(401).json({ error: 'Authentication required.' });
+      return;
+    }
+    const rawSessionId = Array.isArray(req.params.sessionId)
+      ? req.params.sessionId[0]
+      : req.params.sessionId;
+    try {
+      const result = await verifyStripeCheckoutSession({
+        sessionId: String(rawSessionId || ''),
+        callerUid: req.authUser.uid,
+        callerName: req.authUser.name || req.authUser.email || 'ProofSnap User',
+        callerRole: req.authUser.role || 'tenant',
+        callerIsDemo: Boolean(req.authUser.isDemo),
+      });
+      res.json(result);
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : 'Unable to verify Stripe Checkout session.',
+      });
+    }
+  });
+
   // ------------------------------------------------------------------
   // 1. GENERATE REAL SCANNABLE UPI QR CODE & SIGNED GATEWAY SESSION
   // ------------------------------------------------------------------

@@ -10,13 +10,16 @@ import {
   Lock,
   MessageSquare,
   RefreshCw,
+  Send,
   ShieldAlert,
+  Sparkles,
   Trash2,
   Upload,
 } from 'lucide-react';
 import type {
   AgentEvent,
   AgentRun,
+  AnnexureLink,
   CaptureMethod,
   Comment,
   Dispute,
@@ -32,7 +35,15 @@ import { CLASSIFICATION_META, TRUST_CATEGORY_META } from '../types/domain';
 import { VisualComparisonViewer } from '../components/VisualComparisonViewer';
 import { AgentActivityPanel } from '../components/AgentActivityPanel';
 import { TrustAssessmentDetails } from '../components/ImageTrustAnalyzerPanel';
-import { formatBytes, formatTimestamp, humanizeLabel, shortHash, toMillis } from '../utils/format';
+import { GuidedCaptureModal } from '../components/capture/GuidedCaptureModal';
+import {
+  formatBytes,
+  formatDualTimezoneTimestamp,
+  formatTimestamp,
+  humanizeLabel,
+  shortHash,
+  toMillis,
+} from '../utils/format';
 
 interface InspectionWorkspacePageProps {
   profile: UserProfile;
@@ -106,6 +117,7 @@ interface InspectionWorkspacePageProps {
     disputes: Dispute[],
     manifestSha256?: string,
   ) => Promise<string>;
+  onQuickWhatsappAnnexure?: (property: Property, inspection: Inspection) => Promise<AnnexureLink>;
 }
 
 export const InspectionWorkspacePage: React.FC<InspectionWorkspacePageProps> = ({
@@ -135,6 +147,7 @@ export const InspectionWorkspacePage: React.FC<InspectionWorkspacePageProps> = (
   onSignInspection,
   onFinalizeInspection,
   onGeneratePdf,
+  onQuickWhatsappAnnexure,
 }) => {
   const [activeRoomId, setActiveRoomId] = useState<string>('');
   const [surfaceTag, setSurfaceTag] = useState('Walls');
@@ -143,10 +156,13 @@ export const InspectionWorkspacePage: React.FC<InspectionWorkspacePageProps> = (
   const [includeGpsConsent, setIncludeGpsConsent] = useState(false);
   const [cameraActive, setCameraActive] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
+  const [guidedCaptureOpen, setGuidedCaptureOpen] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [analyzing, setAnalyzing] = useState(false);
   const [generatingPdf, setGeneratingPdf] = useState(false);
   const [sealing, setSealing] = useState(false);
+  const [sharingWhatsapp, setSharingWhatsapp] = useState(false);
+  const [quickAnnexure, setQuickAnnexure] = useState<AnnexureLink | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [latestPdfUrl, setLatestPdfUrl] = useState<string | null>(null);
@@ -454,6 +470,19 @@ export const InspectionWorkspacePage: React.FC<InspectionWorkspacePageProps> = (
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {!isFinalized && propRooms.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  stopCamera();
+                  setGuidedCaptureOpen(true);
+                }}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-[#070709] bg-[#D6B26E] hover:bg-[#E5C585] rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>Guided Capture (30% Ghost)</span>
+              </button>
+            )}
             {!isFinalized && (
               <button
                 type="button"
@@ -463,6 +492,33 @@ export const InspectionWorkspacePage: React.FC<InspectionWorkspacePageProps> = (
               >
                 <Cpu className="w-3.5 h-3.5" />
                 <span>{analyzing ? 'Running Six-Seat Agents…' : 'Run Six-Seat AI Analysis'}</span>
+              </button>
+            )}
+            {onQuickWhatsappAnnexure && (
+              <button
+                type="button"
+                disabled={sharingWhatsapp}
+                onClick={async () => {
+                  setSharingWhatsapp(true);
+                  setErrorBanner(null);
+                  try {
+                    const link = await onQuickWhatsappAnnexure(property, inspection);
+                    setQuickAnnexure(link);
+                    setStatusMessage(
+                      'Zero-login WhatsApp Lease Annexure generated. Share directly with tenant, landlord, or broker below.',
+                    );
+                  } catch (err) {
+                    setErrorBanner(
+                      err instanceof Error ? err.message : 'Unable to create WhatsApp annexure link.',
+                    );
+                  } finally {
+                    setSharingWhatsapp(false);
+                  }
+                }}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-[#065F46] bg-[#ECFDF5] border border-[#A7F3D0] hover:bg-[#D1FAE5] disabled:opacity-50 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+              >
+                <Send className="w-3.5 h-3.5" />
+                <span>{sharingWhatsapp ? 'Generating Link…' : 'Send Annexure on WhatsApp'}</span>
               </button>
             )}
             <button
@@ -488,6 +544,44 @@ export const InspectionWorkspacePage: React.FC<InspectionWorkspacePageProps> = (
           </div>
         </div>
       </div>
+
+      {quickAnnexure && (
+        <div className="p-4 rounded-xl bg-[#ECFDF5] border border-[#A7F3D0] text-xs text-[#065F46] flex flex-wrap items-center justify-between gap-3">
+          <div className="space-y-0.5 min-w-0">
+            <p className="font-semibold">
+              WhatsApp Lease Annexure Ready — No Login Required for Recipient
+            </p>
+            <p className="font-mono text-[11px] truncate">{quickAnnexure.portalPath}</p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                const fullUrl = `${window.location.origin}${quickAnnexure.portalPath}`;
+                navigator.clipboard?.writeText(fullUrl).catch(() => {});
+                setStatusMessage('Copied shareable verification annexure link to clipboard.');
+              }}
+              className="px-3 py-1.5 text-xs font-medium bg-white text-[#065F46] border border-[#A7F3D0] rounded-lg hover:bg-[#F0FDF4] cursor-pointer"
+            >
+              Copy Link
+            </button>
+            <a
+              href={
+                quickAnnexure.whatsappShareUrl ||
+                `https://wa.me/?text=${encodeURIComponent(
+                  `Review & acknowledge ${inspection.title} on ProofSnap (no login needed): ${window.location.origin}${quickAnnexure.portalPath}`,
+                )}`
+              }
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-[#157F56] hover:bg-[#0F6B48] rounded-lg"
+            >
+              <Send className="w-3.5 h-3.5" />
+              <span>Open WhatsApp</span>
+            </a>
+          </div>
+        </div>
+      )}
 
       {statusMessage && (
         <div className="p-3.5 rounded-lg bg-[#ECFDF5] border border-[#A7F3D0] text-xs text-[#065F46]">
@@ -811,13 +905,14 @@ export const InspectionWorkspacePage: React.FC<InspectionWorkspacePageProps> = (
                             </div>
                             <p className="text-[#526071]">{img.viewpointLabel}</p>
                             {trustMeta && (
-                              <p className="text-[11px] text-[#0F1E36]">
-                                Trust Analyzer:{' '}
-                                <span className="font-semibold">{trustMeta.label}</span> ·{' '}
-                                {img.captureMethod === 'in_app_camera'
-                                  ? 'In-App Camera'
-                                  : 'Imported Photo'}
-                              </p>
+                              <div className="p-2.5 rounded-lg bg-[#F8F7F4] border border-[#E6E3DC] space-y-0.5">
+                                <p className="text-xs font-semibold text-[#0F1E36]">
+                                  {trustMeta.plainTitle}
+                                </p>
+                                <p className="text-[11px] text-[#526071] leading-snug">
+                                  {trustMeta.plainSummary}
+                                </p>
+                              </div>
                             )}
                             {img.parentImageId && (
                               <p className="text-[11px] text-[#157F56]">
@@ -835,8 +930,20 @@ export const InspectionWorkspacePage: React.FC<InspectionWorkspacePageProps> = (
                             <div className="pt-2 border-t border-[#EFECE6] font-mono text-[11px] text-[#6B778C] space-y-0.5 tabular-nums">
                               <p>SHA-256: {shortHash(img.sha256)}</p>
                               <p>
-                                Server Upload: {formatTimestamp(img.serverUploadedAt, Boolean(img.isDemo))} ·{' '}
-                                {img.width}×{img.height} · {formatBytes(img.fileSizeBytes)}
+                                Captured:{' '}
+                                {(() => {
+                                  if (!property.timezone) {
+                                    return formatTimestamp(img.serverUploadedAt, Boolean(img.isDemo));
+                                  }
+                                  const dual = formatDualTimezoneTimestamp(
+                                    img.serverUploadedAt,
+                                    property.timezone,
+                                  );
+                                  return dual.propertyLocal
+                                    ? `${dual.local} (Property: ${dual.propertyLocal})`
+                                    : dual.local;
+                                })()}{' '}
+                                · {img.width}×{img.height} · {formatBytes(img.fileSizeBytes)}
                               </p>
                             </div>
                           </div>
@@ -930,7 +1037,9 @@ export const InspectionWorkspacePage: React.FC<InspectionWorkspacePageProps> = (
                                   onClick={() => setExpandedTrustId(isTrustOpen ? null : img.id)}
                                   className="font-medium text-[#157F56] hover:underline cursor-pointer"
                                 >
-                                  {isTrustOpen ? 'Hide Trust' : 'Trust & EXIF'}
+                                  {isTrustOpen
+                                    ? 'Hide Technical Proof'
+                                    : 'Inspect Technical Proof (SHA-256 · EXIF)'}
                                 </button>
                               )}
                               {!isFinalized && onReplacePhoto && (
@@ -1372,6 +1481,31 @@ export const InspectionWorkspacePage: React.FC<InspectionWorkspacePageProps> = (
           </div>
         </div>
       </div>
+
+      {/* 60-Second Mobile Guided Camera Capture Modal with 30% Ghost-Alignment Overlay */}
+      <GuidedCaptureModal
+        open={guidedCaptureOpen}
+        onClose={() => setGuidedCaptureOpen(false)}
+        propertyName={property.name}
+        inspectionTitle={inspection.title}
+        rooms={propRooms}
+        initialRoomId={currentRoom?.id}
+        baselineImages={baselineImages}
+        existingImages={inspImages}
+        onCaptureFile={async ({ file, roomId, surfaceTag: sTag, viewpointLabel: vp, captureMethod: cm }) => {
+          await onUploadPhoto({
+            file,
+            property,
+            inspection,
+            roomId,
+            surfaceTag: sTag,
+            viewpointLabel: vp,
+            captureMethod: cm,
+            includeGpsConsent,
+            existingHashes: inspImages.map((i) => i.sha256),
+          });
+        }}
+      />
     </div>
   );
 };

@@ -21,6 +21,7 @@ import {
   INSURANCE_PERIL_META,
   INSURANCE_STAGE_META,
   INSURANCE_TRIAGE_META,
+  SUPPORTED_CURRENCIES,
   type CaptureMethod,
   type InspectionImage,
   type InsuranceAdjusterDecisionType,
@@ -28,6 +29,7 @@ import {
   type InsurancePerilType,
   type Property,
   type Room,
+  type SupportedCurrency,
   type UserProfile,
 } from '../types/domain';
 import { formatMoney, formatTimestamp, humanizeLabel } from '../utils/format';
@@ -45,7 +47,7 @@ interface InsuranceClaimsPageProps {
     insurerName: string;
     policyholderName?: string;
     perilType: InsurancePerilType;
-    currency: 'INR' | 'USD' | 'GBP';
+    currency: SupportedCurrency;
     coverageLimit: number;
     deductibleAmount: number;
     claimedAmount: number;
@@ -119,6 +121,9 @@ export const InsuranceClaimsPage: React.FC<InsuranceClaimsPageProps> = ({
 
   // Create claim form state
   const [formPropertyId, setFormPropertyId] = useState(properties[0]?.id || '');
+  const [formCurrency, setFormCurrency] = useState<SupportedCurrency>(
+    properties[0]?.defaultCurrency || 'INR',
+  );
   const [policyNumber, setPolicyNumber] = useState('HDFC-HOME-2026-90415');
   const [insurerName, setInsurerName] = useState('HDFC ERGO Home Shield');
   const [perilType, setPerilType] = useState<InsurancePerilType>('water_damage');
@@ -242,7 +247,7 @@ export const InsuranceClaimsPage: React.FC<InsuranceClaimsPageProps> = ({
         policyNumber,
         insurerName,
         perilType,
-        currency: 'INR',
+        currency: formCurrency,
         coverageLimit: Number(coverageLimit) || 1500000,
         deductibleAmount: Number(deductibleAmount) || 0,
         claimedAmount: Number(claimedAmount) || 0,
@@ -487,9 +492,12 @@ export const InsuranceClaimsPage: React.FC<InsuranceClaimsPageProps> = ({
               <select
                 value={formPropertyId}
                 onChange={(e) => {
-                  setFormPropertyId(e.target.value);
+                  const nextId = e.target.value;
+                  setFormPropertyId(nextId);
                   setBaselineImageId('');
                   setFnolImageId('');
+                  const prop = propById.get(nextId);
+                  if (prop?.defaultCurrency) setFormCurrency(prop.defaultCurrency);
                 }}
                 required
                 className="w-full px-3 py-2 text-sm bg-white border border-[#DCD8CE] rounded-lg text-[#0F1E36]"
@@ -542,19 +550,37 @@ export const InsuranceClaimsPage: React.FC<InsuranceClaimsPageProps> = ({
                 ))}
               </select>
             </div>
-            <div>
-              <label className="block text-xs font-medium text-[#42526E] mb-1.5">
-                Claimed Amount (INR)
-              </label>
-              <input
-                type="number"
-                min={1000}
-                step={500}
-                value={claimedAmount}
-                onChange={(e) => setClaimedAmount(e.target.value)}
-                required
-                className="w-full px-3 py-2 text-sm font-mono tabular-nums bg-white border border-[#DCD8CE] rounded-lg text-[#0F1E36]"
-              />
+            <div className="grid grid-cols-3 gap-2">
+              <div>
+                <label className="block text-xs font-medium text-[#42526E] mb-1.5">
+                  Currency
+                </label>
+                <select
+                  value={formCurrency}
+                  onChange={(e) => setFormCurrency(e.target.value as SupportedCurrency)}
+                  className="w-full px-2 py-2 text-sm bg-white border border-[#DCD8CE] rounded-lg text-[#0F1E36]"
+                >
+                  {SUPPORTED_CURRENCIES.map((c) => (
+                    <option key={c.code} value={c.code}>
+                      {c.code}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="col-span-2">
+                <label className="block text-xs font-medium text-[#42526E] mb-1.5">
+                  Claimed Amount ({formCurrency})
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  step={100}
+                  value={claimedAmount}
+                  onChange={(e) => setClaimedAmount(e.target.value)}
+                  required
+                  className="w-full px-3 py-2 text-sm font-mono tabular-nums bg-white border border-[#DCD8CE] rounded-lg text-[#0F1E36]"
+                />
+              </div>
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div>

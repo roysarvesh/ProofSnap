@@ -15,11 +15,13 @@ import {
   computeDepositSummary,
   DEPOSIT_CUSTODY_META,
   DEPOSIT_STATUS_META,
+  SUPPORTED_CURRENCIES,
   type AnnexureLink,
   type DepositCustodyType,
   type DepositDeductionCategory,
   type Property,
   type SecurityDepositLedger,
+  type SupportedCurrency,
   type UserProfile,
   type VisualFinding,
 } from '../types/domain';
@@ -34,7 +36,7 @@ interface DepositsPageProps {
   onCreateDemand: (params: {
     propertyId: string;
     leaseReference: string;
-    currency: 'INR' | 'USD' | 'GBP';
+    currency: SupportedCurrency;
     monthlyRent: number;
     demandedAmount: number;
     custodyType: DepositCustodyType;
@@ -121,6 +123,9 @@ export const DepositsPage: React.FC<DepositsPageProps> = ({
 
   // Demand form
   const [demandPropertyId, setDemandPropertyId] = useState(properties[0]?.id || '');
+  const [demandCurrency, setDemandCurrency] = useState<SupportedCurrency>(
+    properties[0]?.defaultCurrency || 'INR',
+  );
   const [leaseRef, setLeaseRef] = useState('AGR-NCR-2026-0412');
   const [monthlyRent, setMonthlyRent] = useState('35000');
   const [demandedAmount, setDemandedAmount] = useState('70000');
@@ -311,7 +316,7 @@ export const DepositsPage: React.FC<DepositsPageProps> = ({
                 onCreateDemand({
                   propertyId: demandPropertyId || properties[0].id,
                   leaseReference: leaseRef,
-                  currency: 'INR',
+                  currency: demandCurrency,
                   monthlyRent: Number(monthlyRent) || 0,
                   demandedAmount: Number(demandedAmount) || 0,
                   custodyType,
@@ -338,7 +343,12 @@ export const DepositsPage: React.FC<DepositsPageProps> = ({
               <span>Property</span>
               <select
                 value={demandPropertyId}
-                onChange={(e) => setDemandPropertyId(e.target.value)}
+                onChange={(e) => {
+                  const nextId = e.target.value;
+                  setDemandPropertyId(nextId);
+                  const prop = propById.get(nextId);
+                  if (prop?.defaultCurrency) setDemandCurrency(prop.defaultCurrency);
+                }}
                 className="w-full px-3 py-2 bg-[#F8F7F4] border border-[#DCD8CE] rounded-lg text-sm text-[#0F1E36]"
               >
                 {properties.map((p) => (
@@ -358,6 +368,20 @@ export const DepositsPage: React.FC<DepositsPageProps> = ({
               />
             </label>
             <label className="space-y-1 text-xs text-[#42526E]">
+              <span>Currency</span>
+              <select
+                value={demandCurrency}
+                onChange={(e) => setDemandCurrency(e.target.value as SupportedCurrency)}
+                className="w-full px-3 py-2 bg-[#F8F7F4] border border-[#DCD8CE] rounded-lg text-sm text-[#0F1E36]"
+              >
+                {SUPPORTED_CURRENCIES.map((c) => (
+                  <option key={c.code} value={c.code}>
+                    {c.code} ({c.symbol}) — {c.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="space-y-1 text-xs text-[#42526E]">
               <span>Custody Mode</span>
               <select
                 value={custodyType}
@@ -370,7 +394,7 @@ export const DepositsPage: React.FC<DepositsPageProps> = ({
               </select>
             </label>
             <label className="space-y-1 text-xs text-[#42526E]">
-              <span>Monthly Rent (INR)</span>
+              <span>Monthly Rent ({demandCurrency})</span>
               <input
                 type="number"
                 min={0}
@@ -381,7 +405,7 @@ export const DepositsPage: React.FC<DepositsPageProps> = ({
               />
             </label>
             <label className="space-y-1 text-xs text-[#42526E]">
-              <span>Security Deposit Demanded (INR)</span>
+              <span>Security Deposit Demanded ({demandCurrency})</span>
               <input
                 type="number"
                 min={1}
@@ -668,6 +692,7 @@ export const DepositsPage: React.FC<DepositsPageProps> = ({
           propertyName={selectedProperty.name}
           title={`Security Deposit · ${selectedDeposit.leaseReference}`}
           payeeName={selectedDeposit.landlordName}
+          customerEmail={profile.email}
           amount={Math.max(1, selectedDeposit.demandedAmount - selectedDeposit.paidAmount)}
           currency={selectedDeposit.currency}
           isDemoSession={isDemoSession}
@@ -808,10 +833,10 @@ const DepositDetailPanel: React.FC<DepositDetailPanelProps> = ({
             type="button"
             disabled={busy}
             onClick={onShareWhatsapp}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-[#0F1E36] bg-[#F8F7F4] border border-[#DCD8CE] hover:bg-[#EFECE6] rounded-lg whitespace-nowrap cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#157F56] hover:bg-[#0F6B48] rounded-lg whitespace-nowrap cursor-pointer"
           >
-            <MessageCircle className="w-3.5 h-3.5 text-[#157F56]" />
-            <span>WhatsApp Annexure Link</span>
+            <MessageCircle className="w-3.5 h-3.5" />
+            <span>Send Lease Annexure on WhatsApp</span>
           </button>
           {deposit.paidAmount < deposit.demandedAmount && (
             <>
@@ -821,7 +846,7 @@ const DepositDetailPanel: React.FC<DepositDetailPanelProps> = ({
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-[#050506] bg-[#D6B26E] hover:bg-[#E5C689] rounded-lg whitespace-nowrap cursor-pointer"
               >
                 <QrCode className="w-3.5 h-3.5" />
-                <span>Pay via QR / Card</span>
+                <span>Pay via Stripe / QR / Card</span>
               </button>
               <button
                 type="button"

@@ -372,7 +372,7 @@ service cloud.firestore {
         && isOptionalString(data, 'tenantId', 128)
         && isOptionalString(data, 'tenantName', 120)
         && isNonEmptyString(data.leaseReference, 80)
-        && data.currency in ['INR', 'USD', 'GBP']
+        && data.currency in ['INR', 'USD', 'GBP', 'EUR', 'AED', 'SGD', 'AUD', 'CAD']
         && data.monthlyRent is number && data.monthlyRent >= 0
         && data.demandedAmount is number && data.demandedAmount >= 0
         && data.custodyType in ['landlord_direct', 'escrow_locker', 'surety_bond']
@@ -435,7 +435,7 @@ service cloud.firestore {
         && isNonEmptyString(data.policyholderName, 120)
         && data.perilType in ['water_damage', 'structural_crack', 'glass_breakage', 'fire_smoke', 'flooring_damage', 'theft_missing_assets']
         && data.claimStage in ['pre_policy_baseline', 'fnol_submitted', 'forensics_verified', 'adjuster_review', 'siu_fraud_hold', 'approved_for_payout', 'rejected']
-        && data.currency in ['INR', 'USD', 'GBP']
+        && data.currency in ['INR', 'USD', 'GBP', 'EUR', 'AED', 'SGD', 'AUD', 'CAD']
         && data.coverageLimit is number && data.coverageLimit >= 0
         && data.deductibleAmount is number && data.deductibleAmount >= 0
         && data.claimedAmount is number && data.claimedAmount >= 0
@@ -462,7 +462,7 @@ service cloud.firestore {
 
     function isValidPayoutAccount(data, accountId) {
       return data.keys().hasAll(['id', 'userId', 'propertyId', 'ownerId', 'participantIds', 'role', 'accountHolderName', 'preferredMethod', 'verified', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['id', 'userId', 'propertyId', 'ownerId', 'participantIds', 'role', 'accountHolderName', 'upiId', 'bankName', 'accountNumberMasked', 'accountLast4', 'ifscCode', 'accountType', 'preferredMethod', 'verified', 'isDemo', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'userId', 'propertyId', 'ownerId', 'participantIds', 'role', 'accountHolderName', 'upiId', 'bankName', 'accountNumberMasked', 'accountLast4', 'ifscCode', 'ibanMasked', 'swiftBic', 'routingNumber', 'countryCode', 'currency', 'accountType', 'preferredMethod', 'verified', 'isDemo', 'createdAt', 'updatedAt'])
         && data.id == accountId
         && isValidId(data.id)
         && isValidId(data.userId)
@@ -474,10 +474,15 @@ service cloud.firestore {
         && (!('upiId' in data) || (data.upiId is string && data.upiId.size() <= 100 && data.upiId.matches('^[a-zA-Z0-9._\\-]{2,64}@[a-zA-Z0-9.\\-]{2,32}$')))
         && isOptionalString(data, 'bankName', 120)
         && isOptionalString(data, 'accountNumberMasked', 32)
-        && (!('accountLast4' in data) || (data.accountLast4 is string && data.accountLast4.matches('^[0-9]{4}$')))
+        && (!('accountLast4' in data) || (data.accountLast4 is string && data.accountLast4.matches('^[0-9A-Z]{4}$')))
         && (!('ifscCode' in data) || (data.ifscCode is string && data.ifscCode.matches('^[A-Z]{4}0[A-Z0-9]{6}$')))
+        && isOptionalString(data, 'ibanMasked', 40)
+        && isOptionalString(data, 'swiftBic', 16)
+        && isOptionalString(data, 'routingNumber', 24)
+        && isOptionalString(data, 'countryCode', 8)
+        && (!('currency' in data) || data.currency in ['INR', 'USD', 'GBP', 'EUR', 'AED', 'SGD', 'AUD', 'CAD'])
         && (!('accountType' in data) || data.accountType in ['savings', 'current'])
-        && data.preferredMethod in ['upi', 'bank_transfer']
+        && data.preferredMethod in ['stripe', 'upi', 'bank_transfer', 'iban_sepa', 'swift_wire']
         && data.verified is bool
         && (!('isDemo' in data) || data.isDemo is bool)
         && data.createdAt is timestamp
@@ -499,17 +504,17 @@ service cloud.firestore {
         && isNonEmptyString(data.payerName, 120)
         && isOptionalString(data, 'payeeUid', 128)
         && isNonEmptyString(data.payeeName, 120)
-        && data.currency in ['INR', 'USD', 'GBP']
+        && data.currency in ['INR', 'USD', 'GBP', 'EUR', 'AED', 'SGD', 'AUD', 'CAD']
         && data.amountDue is number && data.amountDue >= 0
         && data.amountPaid is number && data.amountPaid >= 0
         && data.lateFee is number && data.lateFee >= 0
         && data.status in ['due', 'overdue', 'payment_submitted', 'verified', 'returned']
-        && (!('paymentMethod' in data) || data.paymentMethod in ['upi', 'upi_qr', 'credit_card', 'debit_card', 'bank_transfer', 'imps_neft'])
+        && (!('paymentMethod' in data) || data.paymentMethod in ['stripe', 'upi', 'upi_qr', 'credit_card', 'debit_card', 'bank_transfer', 'iban_sepa', 'swift_wire', 'imps_neft'])
         && isOptionalString(data, 'targetUpiId', 100)
         && isOptionalString(data, 'targetBankMasked', 32)
         && isOptionalString(data, 'targetIfsc', 16)
         && isOptionalString(data, 'utrReference', 120)
-        && isOptionalString(data, 'gatewaySessionId', 64)
+        && isOptionalString(data, 'gatewaySessionId', 128)
         && isOptionalString(data, 'cardBrand', 32)
         && (!('cardLast4' in data) || (data.cardLast4 is string && data.cardLast4.matches('^[0-9]{4}$')))
         && isOptionalString(data, 'receiptHash', 128)

@@ -1,3 +1,5 @@
+import type { SupportedCurrency } from '../types/domain';
+
 export function formatTimestamp(value: unknown, preferIst = false): string {
   if (!value) return '—';
   let date: Date | null = null;
@@ -69,12 +71,58 @@ export function humanizeLabel(str: string): string {
     .replace(/\b\w/g, (m) => m.toUpperCase());
 }
 
-export function formatMoney(amount: number, currency: 'INR' | 'USD' | 'GBP' = 'INR'): string {
-  const locale = currency === 'INR' ? 'en-IN' : currency === 'GBP' ? 'en-GB' : 'en-US';
+const CURRENCY_LOCALE_MAP: Record<SupportedCurrency, string> = {
+  INR: 'en-IN',
+  USD: 'en-US',
+  GBP: 'en-GB',
+  EUR: 'de-DE',
+  AED: 'en-AE',
+  SGD: 'en-SG',
+  AUD: 'en-AU',
+  CAD: 'en-CA',
+};
+
+export function formatMoney(amount: number, currency: SupportedCurrency = 'USD'): string {
+  const safeCurrency: SupportedCurrency = currency in CURRENCY_LOCALE_MAP ? currency : 'USD';
+  const locale = CURRENCY_LOCALE_MAP[safeCurrency];
   return new Intl.NumberFormat(locale, {
     style: 'currency',
-    currency,
-    maximumFractionDigits: 0,
+    currency: safeCurrency,
+    maximumFractionDigits: safeCurrency === 'INR' ? 0 : 2,
+    minimumFractionDigits: 0,
   }).format(Number.isFinite(amount) ? amount : 0);
+}
+
+export function formatDualTimezoneTimestamp(
+  value: unknown,
+  propertyTimezone?: string,
+): { local: string; propertyLocal?: string; isOverseas: boolean } {
+  const local = formatTimestamp(value, false);
+  if (!propertyTimezone || !value) {
+    return { local, isOverseas: false };
+  }
+  const browserTz =
+    typeof Intl !== 'undefined'
+      ? Intl.DateTimeFormat().resolvedOptions().timeZone
+      : undefined;
+  const millis = toMillis(value);
+  if (!millis) return { local, isOverseas: false };
+  try {
+    const propertyLocal = new Date(millis).toLocaleString('en-GB', {
+      timeZone: propertyTimezone,
+      day: '2-digit',
+      month: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+      timeZoneName: 'short',
+    });
+    return {
+      local,
+      propertyLocal,
+      isOverseas: Boolean(browserTz && browserTz !== propertyTimezone),
+    };
+  } catch {
+    return { local, isOverseas: false };
+  }
 }
 

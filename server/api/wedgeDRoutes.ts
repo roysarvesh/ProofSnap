@@ -91,7 +91,7 @@ export function registerWedgeDRoutes(router: express.Router): void {
         'flooring_damage',
         'theft_missing_assets',
       ]),
-      currency: z.enum(['INR', 'USD', 'GBP']).default('INR'),
+      currency: z.enum(['USD', 'EUR', 'GBP', 'INR', 'AED', 'SGD', 'AUD', 'CAD']).default('INR'),
       coverageLimit: z.number().positive().max(500_000_000),
       deductibleAmount: z.number().nonnegative().max(10_000_000).default(10000),
       claimedAmount: z.number().positive().max(500_000_000),

@@ -2,6 +2,7 @@ import 'dotenv/config';
 import express from 'express';
 import path from 'node:path';
 import { createApiRouter } from './server/api/routes';
+import { processSignedStripeWebhook } from './server/payments/stripeService';
 import { ensureStorageDirectories } from './server/security/evidenceStore';
 
 const PORT = Number(process.env.PORT) || 3000;
@@ -13,6 +14,27 @@ async function startServer() {
   const app = express();
   app.set('trust proxy', 1);
   app.disable('x-powered-by');
+
+  // Signed Stripe Webhook endpoint MUST receive raw Buffer BEFORE express.json()
+  app.post(
+    '/api/webhooks/stripe',
+    express.raw({ type: 'application/json', limit: '2mb' }),
+    async (req, res) => {
+      try {
+        const sig = req.headers['stripe-signature'];
+        const sigStr = Array.isArray(sig) ? sig[0] : sig;
+        const result = await processSignedStripeWebhook(
+          Buffer.isBuffer(req.body) ? req.body : Buffer.from(''),
+          sigStr,
+        );
+        res.json(result);
+      } catch (err) {
+        const message = err instanceof Error ? err.message : 'Stripe webhook verification failed.';
+        const status = message.includes('requires STRIPE_SECRET_KEY') ? 503 : 400;
+        res.status(status).json({ error: message });
+      }
+    },
+  );
 
   app.use(express.json({ limit: '4mb' }));
   app.use(express.urlencoded({ extended: true, limit: '4mb' }));
