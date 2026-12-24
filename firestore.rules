@@ -88,13 +88,17 @@ service cloud.firestore {
     // ---------------------------------------------------------
     function isValidUserProfile(data, uid) {
       return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'email', 'displayName', 'role', 'organization', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'role', 'organization', 'phone', 'city', 'preferredLanguage', 'supportChannelPreference', 'createdAt', 'updatedAt'])
         && data.uid == uid
         && isValidId(data.uid)
         && isNonEmptyString(data.email, 254)
         && isNonEmptyString(data.displayName, 120)
         && data.role in ['landlord', 'tenant', 'property_manager', 'admin']
         && isOptionalString(data, 'organization', 160)
+        && isOptionalString(data, 'phone', 32)
+        && isOptionalString(data, 'city', 100)
+        && isOptionalString(data, 'preferredLanguage', 48)
+        && (!('supportChannelPreference' in data) || data.supportChannelPreference in ['email', 'phone', 'both'])
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -520,6 +524,45 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidSupportCase(data, caseId) {
+      return data.keys().hasAll(['id', 'caseNumber', 'userId', 'userName', 'userEmail', 'contactNumber', 'preferredChannel', 'category', 'detectedLanguage', 'subject', 'description', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'caseNumber', 'userId', 'userName', 'userEmail', 'contactNumber', 'preferredChannel', 'category', 'detectedLanguage', 'subject', 'description', 'aiSummary', 'status', 'isDemo', 'createdAt', 'updatedAt'])
+        && data.id == caseId
+        && isValidId(data.id)
+        && data.caseNumber is string && data.caseNumber.size() >= 4 && data.caseNumber.size() <= 40 && data.caseNumber.matches('^CASE-[0-9]{4}-[A-Z0-9]{4,8}$')
+        && isValidId(data.userId)
+        && isNonEmptyString(data.userName, 120)
+        && isNonEmptyString(data.userEmail, 254)
+        && data.contactNumber is string && data.contactNumber.size() <= 32
+        && data.preferredChannel in ['email', 'phone', 'both']
+        && data.category in ['account_access', 'properties_inspections', 'photos_comparisons', 'trust_disputes_reports', 'rent_payments_gateway', 'deposits_annexures', 'insurance_fnol', 'unmatched']
+        && data.detectedLanguage is string && data.detectedLanguage.size() >= 2 && data.detectedLanguage.size() <= 48
+        && data.subject is string && data.subject.size() >= 2 && data.subject.size() <= 180
+        && data.description is string && data.description.size() >= 5 && data.description.size() <= 2000
+        && isOptionalString(data, 'aiSummary', 600)
+        && data.status in ['open', 'in_progress', 'resolved']
+        && (!('isDemo' in data) || data.isDemo is bool)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSupportFeedback(data, feedbackId) {
+      return data.keys().hasAll(['id', 'userId', 'userName', 'userEmail', 'rating', 'moodLabel', 'improvementNote', 'createdAt'])
+        && data.keys().hasOnly(['id', 'userId', 'userName', 'userEmail', 'rating', 'moodLabel', 'improvementNote', 'category', 'caseNumber', 'isDemo', 'createdAt'])
+        && data.id == feedbackId
+        && isValidId(data.id)
+        && isValidId(data.userId)
+        && isNonEmptyString(data.userName, 120)
+        && isNonEmptyString(data.userEmail, 254)
+        && data.rating is int && data.rating >= 1 && data.rating <= 5
+        && isNonEmptyString(data.moodLabel, 80)
+        && data.improvementNote is string && data.improvementNote.size() <= 1200
+        && isOptionalString(data, 'category', 64)
+        && isOptionalString(data, 'caseNumber', 40)
+        && (!('isDemo' in data) || data.isDemo is bool)
+        && data.createdAt is timestamp;
+    }
+
     // ---------------------------------------------------------
     // Admins Collection
     // ---------------------------------------------------------
@@ -554,7 +597,7 @@ service cloud.firestore {
           || (
             request.auth.uid == userId
             && incoming().role in ['landlord', 'tenant', 'property_manager']
-            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'organization', 'role', 'updatedAt'])
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'organization', 'role', 'phone', 'city', 'preferredLanguage', 'supportChannelPreference', 'updatedAt'])
           )
         );
       allow delete: if false;
@@ -1207,6 +1250,57 @@ service cloud.firestore {
           )
         );
       allow delete: if false;
+    }
+
+    // ---------------------------------------------------------
+    // Support Cases Collection (Pillar 6: Strict PII Isolation)
+    // ---------------------------------------------------------
+    match /support_cases/{caseId} {
+      allow get: if isSignedIn() && isValidId(caseId) && (
+        isAdmin()
+        || existing().userId == request.auth.uid
+      );
+      allow list: if isSignedIn() && (
+        isAdmin()
+        || resource.data.userId == request.auth.uid
+      );
+      allow create: if isVerified()
+        && isValidId(caseId)
+        && isValidSupportCase(incoming(), caseId)
+        && incoming().userId == request.auth.uid
+        && incoming().status == 'open'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(caseId)
+        && isValidSupportCase(incoming(), caseId)
+        && incoming().id == existing().id
+        && incoming().caseNumber == existing().caseNumber
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && isAdmin();
+      allow delete: if false;
+    }
+
+    // ---------------------------------------------------------
+    // Support Feedback Collection (Append-Only 1-5 Star Ratings)
+    // ---------------------------------------------------------
+    match /support_feedback/{feedbackId} {
+      allow get: if isSignedIn() && isValidId(feedbackId) && (
+        isAdmin()
+        || existing().userId == request.auth.uid
+      );
+      allow list: if isSignedIn() && (
+        isAdmin()
+        || resource.data.userId == request.auth.uid
+      );
+      allow create: if isVerified()
+        && isValidId(feedbackId)
+        && isValidSupportFeedback(incoming(), feedbackId)
+        && incoming().userId == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
     }
 
     // Connectivity probe document (read-only)

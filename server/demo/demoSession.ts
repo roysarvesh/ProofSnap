@@ -60,13 +60,48 @@ export function getDemoAccountByUid(uid: string): DemoAccountInfo | undefined {
   return DEMO_ACCOUNTS.find((a) => a.uid === uid);
 }
 
+export const DEMO_DEFAULT_CONTACTS: Record<
+  string,
+  { phone: string; city: string; preferredLanguage: string; supportChannelPreference: 'email' | 'phone' | 'both' }
+> = {
+  demo_mgr_rahul: {
+    phone: '+91 98104 22019',
+    city: 'Gurugram, NCR',
+    preferredLanguage: 'English',
+    supportChannelPreference: 'both',
+  },
+  demo_lld_ananya: {
+    phone: '+91 98201 77431',
+    city: 'Mumbai, MH',
+    preferredLanguage: 'English',
+    supportChannelPreference: 'email',
+  },
+  demo_tnt_arjun: {
+    phone: '+91 99103 64582',
+    city: 'Noida, NCR',
+    preferredLanguage: 'Hindi / English',
+    supportChannelPreference: 'both',
+  },
+  demo_tnt_priya: {
+    phone: '+91 98711 50328',
+    city: 'Bengaluru, KA',
+    preferredLanguage: 'English',
+    supportChannelPreference: 'phone',
+  },
+};
+
 export function toDemoUserProfile(account: DemoAccountInfo): UserProfile {
+  const contact = DEMO_DEFAULT_CONTACTS[account.uid];
   return {
     uid: account.uid,
     email: account.email,
     displayName: account.name,
     role: account.role,
     organization: account.organization,
+    phone: contact?.phone || '+91 98000 00000',
+    city: contact?.city || 'New Delhi',
+    preferredLanguage: contact?.preferredLanguage || 'English',
+    supportChannelPreference: contact?.supportChannelPreference || 'both',
   };
 }
 

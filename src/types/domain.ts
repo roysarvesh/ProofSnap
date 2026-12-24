@@ -57,6 +57,10 @@ export interface UserProfile {
   displayName: string;
   role: UserRole;
   organization?: string;
+  phone?: string;
+  city?: string;
+  preferredLanguage?: string;
+  supportChannelPreference?: 'email' | 'phone' | 'both';
   createdAt?: unknown;
   updatedAt?: unknown;
 }
@@ -1063,6 +1067,327 @@ export function computeRentPortfolioStats(transactions: RentTransaction[]) {
     totalTransactions: transactions.length,
   };
 }
+
+// ------------------------------------------------------------------
+// ProofSnap Customer Support Agent, Escalation Cases & 5-Star Feedback
+// ------------------------------------------------------------------
+export type SupportCategoryId =
+  | 'account_access'
+  | 'properties_inspections'
+  | 'photos_comparisons'
+  | 'trust_disputes_reports'
+  | 'rent_payments_gateway'
+  | 'deposits_annexures'
+  | 'insurance_fnol'
+  | 'unmatched';
+
+export type SupportPreferredChannel = 'email' | 'phone' | 'both';
+
+export type SupportCaseStatus = 'open' | 'in_progress' | 'resolved';
+
+export type SupportNavTarget =
+  | 'overview'
+  | 'properties'
+  | 'inspections'
+  | 'rent'
+  | 'deposits'
+  | 'claims'
+  | 'timeline'
+  | 'comparisons'
+  | 'trust'
+  | 'reports'
+  | 'annexure'
+  | 'team'
+  | 'profile'
+  | 'settings';
+
+export interface SupportCategoryDefinition {
+  id: Exclude<SupportCategoryId, 'unmatched'>;
+  title: string;
+  shortTitle: string;
+  summary: string;
+  navTarget: SupportNavTarget;
+  commonIssues: Array<{
+    id: string;
+    label: string;
+    prompt: string;
+  }>;
+}
+
+export const SUPPORT_CATEGORIES: SupportCategoryDefinition[] = [
+  {
+    id: 'account_access',
+    title: 'Account, Login & Profile',
+    shortTitle: 'Account & Profile',
+    summary: 'Sign-in, email verification, role switching, demo workspace, and personal contact details.',
+    navTarget: 'profile',
+    commonIssues: [
+      {
+        id: 'acc_profile',
+        label: 'Update my phone number or profile info',
+        prompt: 'How do I view and update my contact number, city, and profile details?',
+      },
+      {
+        id: 'acc_roles',
+        label: 'Switch between Landlord, Tenant, or Manager',
+        prompt: 'How do roles and permissions work between Landlord, Tenant, and Property Manager?',
+      },
+      {
+        id: 'acc_verify',
+        label: 'Email verification or sign-in issue',
+        prompt: 'Why does ProofSnap require email verification before accessing production inspections?',
+      },
+    ],
+  },
+  {
+    id: 'properties_inspections',
+    title: 'Properties, Rooms & Inspections',
+    shortTitle: 'Inspections',
+    summary: 'Registering properties, inviting tenants, move-in/move-out walkthroughs, signatures, and sealing.',
+    navTarget: 'inspections',
+    commonIssues: [
+      {
+        id: 'insp_start',
+        label: 'Create a move-in or move-out inspection',
+        prompt: 'How do I create a move-in or move-out inspection and link a baseline?',
+      },
+      {
+        id: 'insp_invite',
+        label: 'Invite a tenant to a property',
+        prompt: 'How do I invite a tenant so they can view and sign the property inspection?',
+      },
+      {
+        id: 'insp_finalize',
+        label: 'Sign and finalize an inspection',
+        prompt: 'What happens after both parties sign and finalize an inspection?',
+      },
+    ],
+  },
+  {
+    id: 'photos_comparisons',
+    title: 'Photos, Quality & Visual Comparisons',
+    shortTitle: 'Photos & Diffs',
+    summary: 'In-app camera capture, blur/lighting retakes, SSIM alignment, heatmaps, and versioned replacements.',
+    navTarget: 'comparisons',
+    commonIssues: [
+      {
+        id: 'pho_replace',
+        label: 'Why can’t I delete a photo? How to replace it',
+        prompt: 'Why is photo deletion blocked and how do I upload a versioned replacement?',
+      },
+      {
+        id: 'pho_retake',
+        label: 'Photo flagged for blur or low light',
+        prompt: 'My uploaded photo was flagged for blur or lighting quality. How do I fix it?',
+      },
+      {
+        id: 'pho_ssim',
+        label: 'Understand SSIM score & diff heatmap',
+        prompt: 'How do the before/after visual comparison, SSIM score, and diff heatmap work?',
+      },
+    ],
+  },
+  {
+    id: 'trust_disputes_reports',
+    title: 'Image Trust, Disputes & PDF Reports',
+    shortTitle: 'Trust & Disputes',
+    summary: 'C2PA provenance, EXIF/ELA pixel forensics, raising/resolving disputes, and neutral PDF packs.',
+    navTarget: 'trust',
+    commonIssues: [
+      {
+        id: 'tr_forensics',
+        label: 'What do C2PA and ELA forensic flags mean?',
+        prompt: 'How does the Image Trust Analyzer detect edited or AI-generated photos?',
+      },
+      {
+        id: 'tr_dispute',
+        label: 'Raise or resolve a finding dispute',
+        prompt: 'How can a tenant or landlord dispute an AI finding and request manual review?',
+      },
+      {
+        id: 'tr_pdf',
+        label: 'Download verified neutral PDF report',
+        prompt: 'How do I generate and verify a SHA-256 signed PDF inspection or dispute report?',
+      },
+    ],
+  },
+  {
+    id: 'rent_payments_gateway',
+    title: 'Rent Payments, Gateway & Payouts',
+    shortTitle: 'Rent & Gateway',
+    summary: 'UPI QR, Credit/Debit Card checkout, UTR confirmation, UPI ID / bank IFSC setup, and owner returns.',
+    navTarget: 'rent',
+    commonIssues: [
+      {
+        id: 'rent_gateway',
+        label: 'Pay rent with UPI QR, Credit, or Debit Card',
+        prompt: 'How do I pay rent using the UPI QR, Credit Card, or Debit Card payment gateway?',
+      },
+      {
+        id: 'rent_payout',
+        label: 'Add my UPI ID or Bank Account & IFSC',
+        prompt: 'How do tenant and landowner add their UPI ID and bank account number safely?',
+      },
+      {
+        id: 'rent_return',
+        label: 'Owner returning money to tenant',
+        prompt: 'How does a landowner send a rent refund or advance return back to a tenant?',
+      },
+    ],
+  },
+  {
+    id: 'deposits_annexures',
+    title: 'Security Deposits & WhatsApp Annexures',
+    shortTitle: 'Deposits & Links',
+    summary: 'Deposit demands, paid receipts, move-out deductions, refunds, and no-login WhatsApp lease links.',
+    navTarget: 'deposits',
+    commonIssues: [
+      {
+        id: 'dep_flow',
+        label: 'Track security deposit paid & returned',
+        prompt: 'How does ProofSnap track security money paid by the tenant and returned at move-out?',
+      },
+      {
+        id: 'dep_whatsapp',
+        label: 'Share a WhatsApp Verification Annexure link',
+        prompt: 'How do WhatsApp verification annexure links work without needing a separate login?',
+      },
+      {
+        id: 'dep_deduct',
+        label: 'Dispute an unfair deposit deduction',
+        prompt: 'Can normal wear and tear be deducted from the security deposit?',
+      },
+    ],
+  },
+  {
+    id: 'insurance_fnol',
+    title: 'Home Insurance & FNOL Claims',
+    shortTitle: 'Insurance Claims',
+    summary: 'Pre-policy baselines, FNOL photo forensics, SIU fraud holds, fast-track triage, and carrier dossiers.',
+    navTarget: 'claims',
+    commonIssues: [
+      {
+        id: 'ins_fnol',
+        label: 'Submit FNOL damage claim photos',
+        prompt: 'How do I submit FNOL damage photos and run forensic verification against the pre-policy baseline?',
+      },
+      {
+        id: 'ins_siu',
+        label: 'Why was a claim placed on SIU Fraud Hold?',
+        prompt: 'What triggers an SIU Fraud Hold versus Fast-Track Eligible triage on a claim?',
+      },
+      {
+        id: 'ins_dossier',
+        label: 'Export carrier verification PDF dossier',
+        prompt: 'How do I record an adjuster decision and export the carrier verification PDF?',
+      },
+    ],
+  },
+];
+
+export interface SupportCase {
+  id: string;
+  caseNumber: string;
+  userId: string;
+  userName: string;
+  userEmail: string;
+  contactNumber: string;
+  preferredChannel: SupportPreferredChannel;
+  category: SupportCategoryId;
+  detectedLanguage: string;
+  subject: string;
+  description: string;
+  aiSummary?: string;
+  status: SupportCaseStatus;
+  createdAt: string;
+  updatedAt: string;
+  isDemo?: boolean;
+}
+
+export interface SupportFeedback {
+  id: string;
+  userId: string;
+  userName: string;
+  userEmail: string;
+  rating: 1 | 2 | 3 | 4 | 5;
+  moodLabel: string;
+  improvementNote: string;
+  category?: SupportCategoryId;
+  caseNumber?: string;
+  createdAt: string;
+  isDemo?: boolean;
+}
+
+export interface SupportAgentReply {
+  reply: string;
+  detectedLanguage: string;
+  matchedCategory: SupportCategoryId;
+  categoryTitle: string;
+  confidence: number;
+  requiresHumanEscalation: boolean;
+  escalationReason?: string;
+  suggestedNav?: SupportNavTarget;
+  suggestedNavLabel?: string;
+  followUpSuggestions: string[];
+  modelUsed: string;
+}
+
+export interface SupportChatTurn {
+  id: string;
+  sender: 'user' | 'agent';
+  text: string;
+  timestamp: string;
+  detectedLanguage?: string;
+  matchedCategory?: SupportCategoryId;
+  categoryTitle?: string;
+  requiresHumanEscalation?: boolean;
+  suggestedNav?: SupportNavTarget;
+  suggestedNavLabel?: string;
+  followUpSuggestions?: string[];
+  registeredCase?: SupportCase;
+}
+
+export const MASCOT_RATING_META: Record<
+  1 | 2 | 3 | 4 | 5,
+  {
+    label: string;
+    mood: 'rate_1' | 'rate_2' | 'rate_3' | 'rate_4' | 'rate_5';
+    caption: string;
+    accentColor: string;
+  }
+> = {
+  1: {
+    label: 'Needs Urgent Improvement',
+    mood: 'rate_1',
+    caption: 'I am truly sorry I missed the mark. Tell me what went wrong so we can fix it.',
+    accentColor: '#F87171',
+  },
+  2: {
+    label: 'Below Expectations',
+    mood: 'rate_2',
+    caption: 'Hmm, I can do better than that. Share what was unclear or missing.',
+    accentColor: '#FB923C',
+  },
+  3: {
+    label: 'Helpful, Room to Grow',
+    mood: 'rate_3',
+    caption: 'Got it! Let me know one thing that would make support faster next time.',
+    accentColor: '#D6B26E',
+  },
+  4: {
+    label: 'Great Support Experience',
+    mood: 'rate_4',
+    caption: 'Glad I could help smoothly! Any polish ideas are always welcome.',
+    accentColor: '#60D394',
+  },
+  5: {
+    label: 'Outstanding Resolution',
+    mood: 'rate_5',
+    caption: 'Verified excellence! Thank you so much for trusting Snap.',
+    accentColor: '#45C494',
+  },
+};
+
 
 
 

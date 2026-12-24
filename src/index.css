@@ -536,6 +536,124 @@
   color: #E5C585;
 }
 
+/* ==========================================================================
+   ProofSnap Mascot ("Snap") Compositor-Only Micro-Animations
+   ========================================================================== */
+@keyframes ps-mascot-float {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-5px); }
+}
+
+@keyframes ps-mascot-ring-pulse {
+  0%, 100% { transform: scale(1); opacity: 0.55; }
+  50% { transform: scale(1.12); opacity: 0.9; }
+}
+
+@keyframes ps-mascot-blink {
+  0%, 46%, 50%, 100% { transform: scaleY(1); }
+  48% { transform: scaleY(0.12); }
+}
+
+@keyframes ps-mascot-wave {
+  0%, 100% { transform: rotate(0deg); }
+  25% { transform: rotate(-16deg); }
+  55% { transform: rotate(10deg); }
+  80% { transform: rotate(-10deg); }
+}
+
+@keyframes ps-mascot-thumbs-pop {
+  0% { transform: translateY(6px) scale(0.86) rotate(-10deg); }
+  55% { transform: translateY(-4px) scale(1.08) rotate(6deg); }
+  100% { transform: translateY(0px) scale(1) rotate(0deg); }
+}
+
+@keyframes ps-mascot-shake {
+  0%, 100% { transform: translateX(0px) rotate(0deg); }
+  25% { transform: translateX(-3px) rotate(-3deg); }
+  50% { transform: translateX(3px) rotate(3deg); }
+  75% { transform: translateX(-2px) rotate(-2deg); }
+}
+
+@keyframes ps-mascot-sway {
+  0%, 100% { transform: rotate(-2.5deg) translateY(0px); }
+  50% { transform: rotate(2.5deg) translateY(-2px); }
+}
+
+@keyframes ps-mascot-nod {
+  0%, 100% { transform: translateY(0px); }
+  45% { transform: translateY(3px); }
+}
+
+@keyframes ps-mascot-bob {
+  0%, 100% { transform: translateY(0px) scale(1); }
+  50% { transform: translateY(-6px) scale(1.03); }
+}
+
+@keyframes ps-mascot-celebrate {
+  0%, 100% { transform: translateY(0px) scale(1); }
+  35% { transform: translateY(-7px) scale(1.05); }
+  65% { transform: translateY(-3px) scale(1.02); }
+}
+
+@keyframes ps-mascot-seal-spin {
+  0%, 100% { transform: scale(1) rotate(0deg); opacity: 0.92; }
+  50% { transform: scale(1.1) rotate(8deg); opacity: 1; }
+}
+
+.ps-mascot-float {
+  animation: ps-mascot-float 3.2s ease-in-out infinite;
+}
+
+.ps-mascot-ring {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: ps-mascot-ring-pulse 3.2s ease-in-out infinite;
+}
+
+.ps-mascot-eye-blink {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: ps-mascot-blink 4.6s ease-in-out infinite;
+}
+
+.ps-mascot-wave-arm {
+  transform-box: fill-box;
+  transform-origin: 20% 70%;
+  animation: ps-mascot-wave 1.5s ease-in-out infinite;
+}
+
+.ps-mascot-thumbs {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: ps-mascot-thumbs-pop 520ms var(--lp-ease-detent) both;
+}
+
+.ps-mascot-rate-1 {
+  animation: ps-mascot-shake 1.6s ease-in-out infinite;
+}
+
+.ps-mascot-rate-2 {
+  animation: ps-mascot-sway 2.4s ease-in-out infinite;
+}
+
+.ps-mascot-rate-3 {
+  animation: ps-mascot-nod 2.2s ease-in-out infinite;
+}
+
+.ps-mascot-rate-4 {
+  animation: ps-mascot-bob 1.5s ease-in-out infinite;
+}
+
+.ps-mascot-rate-5 {
+  animation: ps-mascot-celebrate 1.35s ease-in-out infinite;
+}
+
+.ps-mascot-seal {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: ps-mascot-seal-spin 2s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .ps-door-left,
   .ps-door-right,
@@ -548,6 +666,17 @@
   .ps-card-inner,
   .ps-click-ripple,
   .ps-hero-letter,
+  .ps-mascot-float,
+  .ps-mascot-ring,
+  .ps-mascot-eye-blink,
+  .ps-mascot-wave-arm,
+  .ps-mascot-thumbs,
+  .ps-mascot-rate-1,
+  .ps-mascot-rate-2,
+  .ps-mascot-rate-3,
+  .ps-mascot-rate-4,
+  .ps-mascot-rate-5,
+  .ps-mascot-seal,
   .lp-seal-outer,
   .group:hover .lp-seal-outer,
   .lp-seal-active .lp-seal-outer,

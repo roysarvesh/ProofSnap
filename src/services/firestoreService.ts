@@ -41,6 +41,10 @@ import type {
   Room,
   RoomType,
   SecurityDepositLedger,
+  SupportCase,
+  SupportCategoryId,
+  SupportFeedback,
+  SupportPreferredChannel,
   UserProfile,
   UserRole,
   VisualFinding,
@@ -103,17 +107,33 @@ export async function getOrCreateUserProfile(params: {
 
 export async function updateUserProfile(
   uid: string,
-  updates: { displayName: string; organization: string; role: UserRole },
+  updates: {
+    displayName: string;
+    organization: string;
+    role: UserRole;
+    phone?: string;
+    city?: string;
+    preferredLanguage?: string;
+    supportChannelPreference?: SupportPreferredChannel;
+  },
 ): Promise<void> {
   const path = `users/${uid}`;
   try {
     const safeRole = updates.role === 'admin' ? 'landlord' : updates.role;
-    await updateDoc(doc(db, 'users', uid), {
+    const payload = stripUndefined({
       displayName: updates.displayName.trim().slice(0, 120),
       organization: updates.organization.trim().slice(0, 160),
       role: safeRole,
+      phone: updates.phone !== undefined ? updates.phone.trim().slice(0, 32) : undefined,
+      city: updates.city !== undefined ? updates.city.trim().slice(0, 100) : undefined,
+      preferredLanguage:
+        updates.preferredLanguage !== undefined
+          ? updates.preferredLanguage.trim().slice(0, 48)
+          : undefined,
+      supportChannelPreference: updates.supportChannelPreference,
       updatedAt: serverTimestamp(),
     });
+    await updateDoc(doc(db, 'users', uid), payload);
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
@@ -139,6 +159,8 @@ export interface WorkspaceData {
   insuranceClaims: InsuranceClaimCase[];
   payoutAccounts: PayoutAccount[];
   rentTransactions: RentTransaction[];
+  supportCases: SupportCase[];
+  supportFeedback: SupportFeedback[];
   auditLogs: AuditLog[];
   invitedProperties: Property[];
 }
@@ -155,6 +177,20 @@ export async function loadWorkspaceData(uid: string, email: string): Promise<Wor
       return snap.docs.map((d) => d.data() as T);
     } catch (error) {
       handleFirestoreError(error, OperationType.LIST, colName);
+    }
+  };
+
+  const fetchOwnerScoped = async <T>(colName: string, cap = 50): Promise<T[]> => {
+    try {
+      const q = query(
+        collection(db, colName),
+        where('userId', '==', uid),
+        limit(cap),
+      );
+      const snap = await getDocs(q);
+      return snap.docs.map((d) => d.data() as T);
+    } catch {
+      return [];
     }
   };
 
@@ -192,6 +228,8 @@ export async function loadWorkspaceData(uid: string, email: string): Promise<Wor
     insuranceClaims,
     payoutAccounts,
     rentTransactions,
+    supportCases,
+    supportFeedback,
     auditLogs,
     invitedProperties,
   ] = await Promise.all([
@@ -211,6 +249,8 @@ export async function loadWorkspaceData(uid: string, email: string): Promise<Wor
     fetchScoped<InsuranceClaimCase>('insurance_claims', 60),
     fetchScoped<PayoutAccount>('payout_accounts', 80),
     fetchScoped<RentTransaction>('rent_transactions', 120),
+    fetchOwnerScoped<SupportCase>('support_cases', 50),
+    fetchOwnerScoped<SupportFeedback>('support_feedback', 50),
     fetchScoped<AuditLog>('audit_logs', 150),
     fetchInvitedProperties(),
   ]);
@@ -232,6 +272,8 @@ export async function loadWorkspaceData(uid: string, email: string): Promise<Wor
     insuranceClaims,
     payoutAccounts,
     rentTransactions,
+    supportCases,
+    supportFeedback,
     auditLogs,
     invitedProperties,
   };
@@ -1473,5 +1515,89 @@ export async function updateRentTransactionFirestore(
   }
 }
 
+export async function createSupportCaseFirestore(params: {
+  userId: string;
+  userName: string;
+  userEmail: string;
+  contactNumber: string;
+  preferredChannel: SupportPreferredChannel;
+  category: SupportCategoryId;
+  detectedLanguage: string;
+  subject: string;
+  description: string;
+  aiSummary?: string;
+}): Promise<SupportCase> {
+  const id = makeId('case');
+  const year = new Date().getFullYear();
+  const code = Math.random().toString(36).slice(2, 6).toUpperCase().padEnd(4, 'X');
+  const caseNumber = `CASE-${year}-${code}`;
+  const nowIso = new Date().toISOString();
+  const payload = stripUndefined({
+    id,
+    caseNumber,
+    userId: params.userId,
+    userName: params.userName.trim().slice(0, 120),
+    userEmail: params.userEmail.trim().slice(0, 254),
+    contactNumber: params.contactNumber.trim().slice(0, 32),
+    preferredChannel: params.preferredChannel,
+    category: params.category,
+    detectedLanguage: (params.detectedLanguage || 'English').trim().slice(0, 48),
+    subject: params.subject.trim().slice(0, 180),
+    description: params.description.trim().slice(0, 2000),
+    aiSummary: params.aiSummary?.trim().slice(0, 600),
+    status: 'open' as const,
+    isDemo: false,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+  try {
+    await setDoc(doc(db, 'support_cases', id), payload);
+    return {
+      ...(payload as unknown as SupportCase),
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `support_cases/${id}`);
+  }
+}
+
+export async function createSupportFeedbackFirestore(params: {
+  userId: string;
+  userName: string;
+  userEmail: string;
+  rating: 1 | 2 | 3 | 4 | 5;
+  moodLabel: string;
+  improvementNote: string;
+  category?: SupportCategoryId;
+  caseNumber?: string;
+}): Promise<SupportFeedback> {
+  const id = makeId('sfb');
+  const nowIso = new Date().toISOString();
+  const payload = stripUndefined({
+    id,
+    userId: params.userId,
+    userName: params.userName.trim().slice(0, 120),
+    userEmail: params.userEmail.trim().slice(0, 254),
+    rating: params.rating,
+    moodLabel: params.moodLabel.trim().slice(0, 80),
+    improvementNote: params.improvementNote.trim().slice(0, 1200),
+    category: params.category,
+    caseNumber: params.caseNumber?.trim().slice(0, 40),
+    isDemo: false,
+    createdAt: serverTimestamp(),
+  });
+  try {
+    await setDoc(doc(db, 'support_feedback', id), payload);
+    return {
+      ...(payload as unknown as SupportFeedback),
+      createdAt: nowIso,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `support_feedback/${id}`);
+  }
+}
+
 export type { DepositDeductionCategory };
+
 

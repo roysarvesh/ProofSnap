@@ -10,6 +10,8 @@ import {
   createRentTransactionFirestore,
   createRoomRecord,
   createSecurityDepositFirestore,
+  createSupportCaseFirestore,
+  createSupportFeedbackFirestore,
   finalizeAndSealInspection,
   getOrCreateUserProfile,
   inviteTenantToProperty,
@@ -63,6 +65,7 @@ import {
   sealEvidenceManifest,
   setInMemoryDemoToken,
   toggleAdminDemoMode,
+  updateDemoUserProfile,
   uploadClaimFnolPhoto,
   uploadInspectionPhoto,
   verifyDemoDepositPayment,
@@ -97,6 +100,8 @@ import { RentPayoutsPage } from './pages/RentPayoutsPage';
 import { InsuranceClaimsPage } from './pages/InsuranceClaimsPage';
 import { AnnexureApiPage } from './pages/AnnexureApiPage';
 import { AnnexurePortalPage } from './pages/AnnexurePortalPage';
+import { UserProfilePage } from './pages/UserProfilePage';
+import { SupportMascotWidget } from './components/support/SupportMascotWidget';
 import {
   ComparisonsPage,
   ReportsPage,
@@ -121,6 +126,8 @@ const EMPTY_WORKSPACE: WorkspaceData = {
   insuranceClaims: [],
   payoutAccounts: [],
   rentTransactions: [],
+  supportCases: [],
+  supportFeedback: [],
   auditLogs: [],
   invitedProperties: [],
 };
@@ -172,6 +179,7 @@ export function App() {
   const [selectedPropertyId, setSelectedPropertyId] = useState<string | null>(null);
   const [selectedInspectionId, setSelectedInspectionId] = useState<string | null>(null);
   const [showCreatePropertyModal, setShowCreatePropertyModal] = useState(false);
+  const [supportOpenSignal, setSupportOpenSignal] = useState(0);
 
   const isDemoSession = Boolean(demoAccount);
 
@@ -198,6 +206,9 @@ export function App() {
     try {
       const data = await fetchDemoWorkspace();
       setWorkspace(data);
+      if (data.profile) {
+        setProfile(data.profile);
+      }
       setAuditVerification(data.auditVerification);
     } catch (err) {
       setGlobalError(err instanceof Error ? err.message : 'Unable to load demo workspace.');
@@ -319,13 +330,20 @@ export function App() {
 
   if (!firebaseUser && !isDemoSession) {
     return (
-      <AuthScreen
-        preferredRole={preferredRole}
-        onPreferredRoleChange={setPreferredRole}
-        demoModeEnabled={demoModeEnabled}
-        demoAccounts={demoAccounts}
-        onDemoLogin={handleDemoLogin}
-      />
+      <>
+        <AuthScreen
+          preferredRole={preferredRole}
+          onPreferredRoleChange={setPreferredRole}
+          demoModeEnabled={demoModeEnabled}
+          demoAccounts={demoAccounts}
+          onDemoLogin={handleDemoLogin}
+        />
+        <SupportMascotWidget
+          profile={null}
+          isDemoSession={false}
+          activePage="landing"
+        />
+      </>
     );
   }
 
@@ -416,6 +434,7 @@ export function App() {
     reports: 'Reports',
     annexure: 'Annexure API',
     team: 'Team & Audit',
+    profile: 'My Profile',
     settings: 'Settings',
   };
 
@@ -442,6 +461,7 @@ export function App() {
       : undefined;
 
   return (
+    <>
     <AppShell
       activeNav={activeNav}
       onSelectNav={(nav) => {
@@ -1422,6 +1442,48 @@ export function App() {
             />
           )}
 
+          {activeNav === 'profile' && (
+            <UserProfilePage
+              profile={profile}
+              propertiesCount={workspace.properties.length}
+              inspectionsCount={workspace.inspections.length}
+              supportCases={workspace.supportCases}
+              supportFeedback={workspace.supportFeedback}
+              isDemoSession={isDemoSession}
+              onSaveProfile={async (updates) => {
+                if (isDemoSession) {
+                  const res = await updateDemoUserProfile({
+                    displayName: updates.displayName,
+                    organization: updates.organization,
+                    phone: updates.phone,
+                    city: updates.city,
+                    preferredLanguage: updates.preferredLanguage,
+                    supportChannelPreference: updates.supportChannelPreference,
+                  });
+                  setProfile(res.profile);
+                  await refreshDemoWorkspace();
+                } else {
+                  await updateUserProfile(profile.uid, updates);
+                  setProfile((prev) =>
+                    prev
+                      ? {
+                          ...prev,
+                          displayName: updates.displayName,
+                          organization: updates.organization,
+                          role: prev.role === 'admin' ? 'admin' : updates.role,
+                          phone: updates.phone,
+                          city: updates.city,
+                          preferredLanguage: updates.preferredLanguage,
+                          supportChannelPreference: updates.supportChannelPreference,
+                        }
+                      : prev,
+                  );
+                }
+              }}
+              onOpenSupportAgent={() => setSupportOpenSignal((n) => n + 1)}
+            />
+          )}
+
           {activeNav === 'settings' && (
             <SettingsPage
               profile={profile}
@@ -1443,6 +1505,52 @@ export function App() {
         </>
       )}
     </AppShell>
+    <SupportMascotWidget
+      profile={profile}
+      isDemoSession={isDemoSession}
+      activePage={activeNav}
+      externalOpenSignal={supportOpenSignal}
+      onNavigate={(target) => {
+        setActiveNav(target);
+        if (target !== 'properties') setSelectedPropertyId(null);
+        if (target !== 'inspections') setSelectedInspectionId(null);
+      }}
+      onCaseRegistered={async () => {
+        if (isDemoSession) {
+          await refreshDemoWorkspace();
+        } else if (firebaseUser) {
+          await refreshWorkspace(firebaseUser);
+        }
+      }}
+      onFeedbackSubmitted={async () => {
+        if (isDemoSession) {
+          await refreshDemoWorkspace();
+        } else if (firebaseUser) {
+          await refreshWorkspace(firebaseUser);
+        }
+      }}
+      onCreateProductionCase={
+        !isDemoSession
+          ? async (params) =>
+              createSupportCaseFirestore({
+                userId: profile.uid,
+                ...params,
+              })
+          : undefined
+      }
+      onCreateProductionFeedback={
+        !isDemoSession
+          ? async (params) =>
+              createSupportFeedbackFirestore({
+                userId: profile.uid,
+                userName: profile.displayName,
+                userEmail: profile.email,
+                ...params,
+              })
+          : undefined
+      }
+    />
+    </>
   );
 }
 

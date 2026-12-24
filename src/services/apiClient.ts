@@ -29,6 +29,12 @@ import type {
   RentTransactionDirection,
   Room,
   SecurityDepositLedger,
+  SupportAgentReply,
+  SupportCase,
+  SupportCategoryId,
+  SupportFeedback,
+  SupportPreferredChannel,
+  UserProfile,
   VisualFinding,
 } from '../types/domain';
 import type { OrchestrationResponse } from '../../server/orchestration/types';
@@ -101,7 +107,7 @@ export async function createDemoSession(uid: string): Promise<{
 }
 
 export async function fetchDemoWorkspace(): Promise<
-  WorkspaceData & { auditVerification: AuditChainVerification }
+  WorkspaceData & { auditVerification: AuditChainVerification; profile?: UserProfile }
 > {
   const headers = await getAuthHeaders();
   const res = await fetch('/api/demo/workspace', { headers });
@@ -1084,6 +1090,104 @@ export async function executePaymentGatewayCheckout(params: {
   return data;
 }
 
+// ------------------------------------------------------------------
+// Multilingual AI Customer Support Agent, Profile & 5-Star Feedback
+// ------------------------------------------------------------------
+export async function sendSupportAgentMessage(params: {
+  message: string;
+  selectedCategory?: SupportCategoryId;
+  history?: Array<{ sender: 'user' | 'agent'; text: string }>;
+  userContext?: {
+    name?: string;
+    role?: string;
+    isDemo?: boolean;
+    activePage?: string;
+    preferredLanguage?: string;
+  };
+}): Promise<SupportAgentReply> {
+  const res = await fetch('/api/v1/support/chat', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(params),
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    throw new Error(data.error || 'Unable to reach ProofSnap Customer Support right now.');
+  }
+  return data;
+}
+
+export async function updateDemoUserProfile(params: {
+  displayName: string;
+  organization?: string;
+  phone?: string;
+  city?: string;
+  preferredLanguage?: string;
+  supportChannelPreference?: SupportPreferredChannel;
+}): Promise<{ profile: UserProfile }> {
+  const headers = await getAuthHeaders();
+  const res = await fetch('/api/v1/profile', {
+    method: 'PUT',
+    headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify(params),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Unable to save profile details.');
+  return data;
+}
+
+export async function createSupportCaseApi(params: {
+  userName: string;
+  userEmail: string;
+  contactNumber: string;
+  preferredChannel: SupportPreferredChannel;
+  category: SupportCategoryId;
+  detectedLanguage: string;
+  subject: string;
+  description: string;
+  aiSummary?: string;
+}): Promise<SupportCase> {
+  let headers: Record<string, string> = {};
+  try {
+    headers = await getAuthHeaders();
+  } catch {
+    headers = {};
+  }
+  const res = await fetch('/api/v1/support/cases', {
+    method: 'POST',
+    headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify(params),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Unable to register support case.');
+  return data;
+}
+
+export async function submitSupportFeedbackApi(params: {
+  rating: 1 | 2 | 3 | 4 | 5;
+  improvementNote: string;
+  category?: SupportCategoryId;
+  caseNumber?: string;
+  userName?: string;
+  userEmail?: string;
+}): Promise<SupportFeedback> {
+  let headers: Record<string, string> = {};
+  try {
+    headers = await getAuthHeaders();
+  } catch {
+    headers = {};
+  }
+  const res = await fetch('/api/v1/support/feedback', {
+    method: 'POST',
+    headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify(params),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Unable to submit support feedback.');
+  return data;
+}
+
 export type { AgentRun };
+
 
 

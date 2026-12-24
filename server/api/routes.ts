@@ -59,6 +59,7 @@ import { registerWedgeBRoutes } from './wedgeBRoutes';
 import { registerWedgeDRoutes } from './wedgeDRoutes';
 import { registerRentPayoutRoutes } from './rentPayoutRoutes';
 import { registerPaymentGatewayRoutes } from './paymentGatewayRoutes';
+import { registerSupportRoutes } from './supportRoutes';
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -1380,6 +1381,8 @@ export function createApiRouter(): express.Router {
   registerRentPayoutRoutes(router);
   // Mount PCI-Safe Payment Gateway (UPI QR, Credit Card, Debit Card) routes
   registerPaymentGatewayRoutes(router);
+  // Mount Multilingual AI Customer Support Agent, Case Escalation, Profile & 5-Star Feedback routes
+  registerSupportRoutes(router);
 
   return router;
 }

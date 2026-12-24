@@ -18,6 +18,7 @@ import {
   Link2,
   ShieldAlert,
   Banknote,
+  UserCircle2,
 } from 'lucide-react';
 import type { DemoAccountInfo, UserProfile } from '../types/domain';
 import { humanizeLabel } from '../utils/format';
@@ -37,6 +38,7 @@ export type NavSection =
   | 'reports'
   | 'annexure'
   | 'team'
+  | 'profile'
   | 'settings';
 
 interface AppShellProps {
@@ -66,6 +68,7 @@ const NAV_ITEMS: Array<{ id: NavSection; label: string; icon: React.ComponentTyp
   { id: 'reports', label: 'Reports', icon: FileText },
   { id: 'annexure', label: 'Annexure API', icon: Link2 },
   { id: 'team', label: 'Team & Audit', icon: Users },
+  { id: 'profile', label: 'My Profile', icon: UserCircle2 },
   { id: 'settings', label: 'Settings', icon: Settings },
 ];
 
@@ -140,17 +143,32 @@ export const AppShell: React.FC<AppShellProps> = ({
 
       {/* Account Footer */}
       <div className="p-4 border-t border-white/10 bg-[#070709]">
-        <div className="min-w-0">
-          <p className="text-sm font-medium text-[#F5F3EE] truncate">{profile.displayName}</p>
+        <button
+          type="button"
+          onClick={() => {
+            onSelectNav('profile');
+            setMobileOpen(false);
+          }}
+          className="w-full text-left min-w-0 p-2 -mx-2 rounded-lg hover:bg-white/[0.06] transition-colors cursor-pointer group"
+          title="View and edit your profile & support cases"
+        >
+          <p className="text-sm font-medium text-[#F5F3EE] group-hover:text-[#D6B26E] transition-colors truncate">
+            {profile.displayName}
+          </p>
           <p className="text-xs text-[#9C9992] truncate">
             {humanizeLabel(profile.role)} · {profile.email}
           </p>
+          {profile.phone && (
+            <p className="mt-0.5 text-[11px] font-mono text-[#A3A09A] truncate">
+              {profile.phone}
+            </p>
+          )}
           {isDemoSession && (
             <p className="mt-1 text-[11px] font-mono text-[#D6B26E] font-medium">
               SAMPLE WORKSPACE · ISOLATED
             </p>
           )}
-        </div>
+        </button>
         <button
           type="button"
           onClick={onSignOut}

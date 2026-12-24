@@ -19,6 +19,9 @@ import type {
   RentTransaction,
   Room,
   SecurityDepositLedger,
+  SupportCase,
+  SupportFeedback,
+  UserProfile,
   VisualFinding,
 } from '../../src/types/domain';
 import { ROOM_CHECKLIST_TEMPLATES } from '../../src/types/domain';
@@ -45,7 +48,7 @@ import {
   buildSeededDemoPayoutAccounts,
   buildSeededDemoRentTransactions,
 } from '../rent/rentPayoutStore';
-import { DEMO_ACCOUNTS } from './demoSession';
+import { DEMO_ACCOUNTS, toDemoUserProfile } from './demoSession';
 
 export const DEMO_DATA_DIR = path.resolve(process.cwd(), 'demo_data');
 export const DEMO_IMAGES_DIR = path.join(DEMO_DATA_DIR, 'images');
@@ -70,6 +73,9 @@ export interface DemoStoreState {
   insuranceClaims: InsuranceClaimCase[];
   payoutAccounts: PayoutAccount[];
   rentTransactions: RentTransaction[];
+  profileOverrides: Record<string, Partial<UserProfile>>;
+  supportCases: SupportCase[];
+  supportFeedback: SupportFeedback[];
   auditLogs: AuditLog[];
   auditVerification: AuditChainVerification;
   expectedResults: Record<string, unknown>;
@@ -1663,6 +1669,10 @@ export async function seedCompleteDemoDataset(): Promise<DemoStoreState> {
   const payoutAccounts = buildSeededDemoPayoutAccounts(properties);
   const rentTransactions = buildSeededDemoRentTransactions(properties);
 
+  const profileOverrides: Record<string, Partial<UserProfile>> = {};
+  const supportCases: SupportCase[] = [];
+  const supportFeedback: SupportFeedback[] = [];
+
   writeJson('users.json', DEMO_ACCOUNTS);
   writeJson('properties.json', properties);
   writeJson('rooms.json', rooms);
@@ -1680,6 +1690,9 @@ export async function seedCompleteDemoDataset(): Promise<DemoStoreState> {
   writeJson('insurance_claims.json', insuranceClaims);
   writeJson('payout_accounts.json', payoutAccounts);
   writeJson('rent_transactions.json', rentTransactions);
+  writeJson('profile_overrides.json', profileOverrides);
+  writeJson('support_cases.json', supportCases);
+  writeJson('support_feedback.json', supportFeedback);
   writeJson('audit_chain.json', auditLogs);
   writeJson('expected_results.json', expectedResults);
 
@@ -1701,6 +1714,9 @@ export async function seedCompleteDemoDataset(): Promise<DemoStoreState> {
     insuranceClaims,
     payoutAccounts,
     rentTransactions,
+    profileOverrides,
+    supportCases,
+    supportFeedback,
     auditLogs,
     auditVerification,
     expectedResults,
@@ -1739,6 +1755,9 @@ export async function ensureDemoDatasetLoaded(): Promise<DemoStoreState> {
   let insuranceClaims = readJsonFile<InsuranceClaimCase[]>('insurance_claims.json', []);
   let payoutAccounts = readJsonFile<PayoutAccount[]>('payout_accounts.json', []);
   let rentTransactions = readJsonFile<RentTransaction[]>('rent_transactions.json', []);
+  const profileOverrides = readJsonFile<Record<string, Partial<UserProfile>>>('profile_overrides.json', {});
+  const supportCases = readJsonFile<SupportCase[]>('support_cases.json', []);
+  const supportFeedback = readJsonFile<SupportFeedback[]>('support_feedback.json', []);
   const auditLogs = readJsonFile<AuditLog[]>('audit_chain.json', []);
   const expectedResults = readJsonFile<Record<string, unknown>>('expected_results.json', {});
 
@@ -1863,6 +1882,9 @@ export async function ensureDemoDatasetLoaded(): Promise<DemoStoreState> {
     insuranceClaims,
     payoutAccounts,
     rentTransactions,
+    profileOverrides,
+    supportCases,
+    supportFeedback,
     auditLogs,
     auditVerification: verifyAuditChain(auditLogs),
     expectedResults,
@@ -1895,12 +1917,29 @@ export function persistDemoStore(state: DemoStoreState): void {
   writeJson('insurance_claims.json', state.insuranceClaims);
   writeJson('payout_accounts.json', state.payoutAccounts);
   writeJson('rent_transactions.json', state.rentTransactions);
+  writeJson('profile_overrides.json', state.profileOverrides || {});
+  writeJson('support_cases.json', state.supportCases || []);
+  writeJson('support_feedback.json', state.supportFeedback || []);
   writeJson('audit_chain.json', state.auditLogs);
 }
 
 export async function resetDemoDataset(): Promise<DemoStoreState> {
   cachedDemoState = await seedCompleteDemoDataset();
   return cachedDemoState;
+}
+
+export function getEffectiveDemoUserProfile(state: DemoStoreState, uid: string): UserProfile | null {
+  const account = state.users.find((u) => u.uid === uid);
+  if (!account) return null;
+  const base = toDemoUserProfile(account);
+  const override = state.profileOverrides?.[uid] || {};
+  return {
+    ...base,
+    ...override,
+    uid: base.uid,
+    email: base.email,
+    role: base.role,
+  };
 }
 
 /**
@@ -1928,6 +1967,9 @@ export function filterDemoWorkspaceForUser(state: DemoStoreState, uid: string) {
     insuranceClaims: state.insuranceClaims.filter((c) => propIds.has(c.propertyId)),
     payoutAccounts: state.payoutAccounts.filter((p) => propIds.has(p.propertyId)),
     rentTransactions: state.rentTransactions.filter((t) => propIds.has(t.propertyId)),
+    supportCases: (state.supportCases || []).filter((c) => c.userId === uid),
+    supportFeedback: (state.supportFeedback || []).filter((f) => f.userId === uid),
+    profile: getEffectiveDemoUserProfile(state, uid) || undefined,
     auditLogs: state.auditLogs.filter((a) => propIds.has(a.propertyId)),
     auditVerification: state.auditVerification,
     invitedProperties: [] as Property[],
