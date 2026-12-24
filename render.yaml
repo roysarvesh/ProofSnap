@@ -1,0 +1,21 @@
+services:
+  - type: web
+    name: proofsnap-2
+    runtime: node
+    plan: starter
+    buildCommand: npm ci && npm run build
+    startCommand: npm run start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: "3000"
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: STRIPE_SECRET_KEY
+        sync: false
+      - key: CFO_KEY
+        sync: false
+      - key: EVIDENCE_SIGNING_SECRET
+        generateValue: true

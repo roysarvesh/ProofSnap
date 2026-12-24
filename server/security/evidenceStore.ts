@@ -2,14 +2,38 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
-const DATA_ROOT = path.resolve(process.cwd(), 'data');
+import os from 'node:os';
+
+function resolveWritableRoot(preferredName: string): string {
+  const preferred = path.resolve(process.cwd(), preferredName);
+  try {
+    fs.mkdirSync(preferred, { recursive: true });
+    fs.accessSync(preferred, fs.constants.W_OK);
+    return preferred;
+  } catch {
+    const fallback = path.join(os.tmpdir(), 'proofsnap', preferredName);
+    fs.mkdirSync(fallback, { recursive: true });
+    return fallback;
+  }
+}
+
+const DATA_ROOT = resolveWritableRoot('data');
 const EVIDENCE_DIR = path.join(DATA_ROOT, 'evidence');
 const HEATMAPS_DIR = path.join(DATA_ROOT, 'heatmaps');
 const REPORTS_DIR = path.join(DATA_ROOT, 'reports');
-const DEMO_DATA_ROOT = path.resolve(process.cwd(), 'demo_data');
+const DEMO_DATA_ROOT = resolveWritableRoot('demo_data');
 const DEMO_IMAGES_DIR = path.join(DEMO_DATA_ROOT, 'images');
 const DEMO_REPORTS_DIR = path.join(DEMO_DATA_ROOT, 'reports');
-const DEMO_ASSETS_DIR = path.resolve(process.cwd(), 'src', 'assets', 'images');
+
+const DEMO_ASSET_SEARCH_DIRS = [
+  path.resolve(process.cwd(), 'public', 'assets', 'images'),
+  path.resolve(process.cwd(), 'dist', 'assets', 'images'),
+  path.resolve(process.cwd(), 'src', 'assets', 'images'),
+];
+
+export function getDemoDataRoot(): string {
+  return DEMO_DATA_ROOT;
+}
 
 // Ephemeral in-memory fallback signing key when EVIDENCE_SIGNING_SECRET is not set
 const SIGNING_SECRET =
@@ -99,8 +123,17 @@ export function readDemoAssetFile(filename: string): Buffer {
   if (!/^[a-zA-Z0-9_.-]+\.(jpg|jpeg|png)$/.test(filename)) {
     throw new Error('Invalid demo asset filename.');
   }
-  const targetPath = resolveConfinedPath(DEMO_ASSETS_DIR, filename);
-  return fs.readFileSync(targetPath);
+  for (const dir of DEMO_ASSET_SEARCH_DIRS) {
+    try {
+      const targetPath = resolveConfinedPath(dir, filename);
+      if (fs.existsSync(targetPath)) {
+        return fs.readFileSync(targetPath);
+      }
+    } catch {
+      // try next search directory
+    }
+  }
+  throw new Error(`Demo asset file not found: ${filename}`);
 }
 
 export function createSignedFileUrl(

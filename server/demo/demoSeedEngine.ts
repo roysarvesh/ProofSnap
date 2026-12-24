@@ -28,6 +28,7 @@ import { ROOM_CHECKLIST_TEMPLATES } from '../../src/types/domain';
 import {
   computeSha256,
   createSignedFileUrl,
+  getDemoDataRoot,
   readDemoAssetFile,
   resolveConfinedPath,
 } from '../security/evidenceStore';
@@ -50,7 +51,7 @@ import {
 } from '../rent/rentPayoutStore';
 import { DEMO_ACCOUNTS, toDemoUserProfile } from './demoSession';
 
-export const DEMO_DATA_DIR = path.resolve(process.cwd(), 'demo_data');
+export const DEMO_DATA_DIR = getDemoDataRoot();
 export const DEMO_IMAGES_DIR = path.join(DEMO_DATA_DIR, 'images');
 export const DEMO_REPORTS_DIR = path.join(DEMO_DATA_DIR, 'reports');
 export const DEMO_LABEL = 'DEMO DATA';

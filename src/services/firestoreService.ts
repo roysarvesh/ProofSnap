@@ -966,7 +966,7 @@ export async function createDemoWorkspaceForUser(uid: string, displayName: strin
     address: '418 Cedar Terrace, Portland, OR 97205',
     unitNumber: 'Unit 4B',
     propertyType: 'apartment',
-    coverImageUrl: '/src/assets/images/demo_property_exterior_1797846260226.jpg',
+    coverImageUrl: '/assets/images/demo_property_exterior_1797846260226.jpg',
     managerIds: [],
     tenantIds: [],
     tenantEmails: ['alex.rivera.demo@example.com'],

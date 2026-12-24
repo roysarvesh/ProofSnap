@@ -259,7 +259,7 @@ export const EditorialHero: React.FC = () => {
             >
               {!figureError ? (
                 <img
-                  src="/src/assets/images/proofsnap_hero_figure_1798099457890.jpg"
+                  src="/assets/images/proofsnap_hero_figure_1798099457890.jpg"
                   alt="Executive property inspector standing in a tailored dark coat overlooking ProofSnap cryptographic verification"
                   referrerPolicy="no-referrer"
                   onError={() => setFigureError(true)}
@@ -306,7 +306,7 @@ export const EditorialHero: React.FC = () => {
           <div className="absolute inset-0 bottom-[52px] z-20 overflow-hidden bg-[#08080A] lp-aperture-panel">
             {/* After (Move-Out with Wall Crack) */}
             <img
-              src="/src/assets/images/demo_living_after_aligned_1798102211257.jpg"
+              src="/assets/images/demo_living_after_aligned_1798102211257.jpg"
               alt="Move-out living room photograph showing localized left-wall crack"
               className="absolute inset-0 w-full h-full object-cover"
             />
@@ -316,7 +316,7 @@ export const EditorialHero: React.FC = () => {
               style={{ clipPath: `inset(0 ${100 - diffSplit}% 0 0)` }}
             >
               <img
-                src="/src/assets/images/demo_living_before_1797846253877.jpg"
+                src="/assets/images/demo_living_before_1797846253877.jpg"
                 alt="Move-in clean living room baseline photograph"
                 className="w-full h-full object-cover"
               />

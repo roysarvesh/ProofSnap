@@ -51,8 +51,14 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(process.cwd(), 'dist');
-    app.use(express.static(distDir));
-    app.use((_req, res) => {
+    const publicDir = path.resolve(process.cwd(), 'public');
+    app.use(express.static(distDir, { maxAge: '1d' }));
+    app.use(express.static(publicDir, { maxAge: '1d' }));
+    app.use((req, res) => {
+      if (req.path.startsWith('/api/') || req.path.startsWith('/assets/')) {
+        res.status(404).json({ error: 'Requested resource not found.' });
+        return;
+      }
       res.sendFile(path.join(distDir, 'index.html'));
     });
   }
