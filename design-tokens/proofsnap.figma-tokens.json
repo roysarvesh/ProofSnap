@@ -1,0 +1,75 @@
+{
+  "$metadata": {
+    "tokenSetOrder": ["global", "obsidian-noir", "alabaster-light"],
+    "product": "ProofSnap 2.0",
+    "format": "W3C Design Tokens / Figma Tokens Studio Compatible"
+  },
+  "global": {
+    "fontFamilies": {
+      "editorial": { "$value": "Fraunces", "$type": "fontFamilies" },
+      "sans": { "$value": "Plus Jakarta Sans", "$type": "fontFamilies" },
+      "mono": { "$value": "IBM Plex Mono", "$type": "fontFamilies" }
+    },
+    "fontSizes": {
+      "hero": { "$value": "clamp(2.5rem, 4.2vw, 4rem)", "$type": "fontSizes" },
+      "h2": { "$value": "1.5rem", "$type": "fontSizes" },
+      "h3": { "$value": "1.125rem", "$type": "fontSizes" },
+      "bodyLg": { "$value": "1rem", "$type": "fontSizes" },
+      "body": { "$value": "0.875rem", "$type": "fontSizes" },
+      "caption": { "$value": "0.75rem", "$type": "fontSizes" },
+      "monoSm": { "$value": "0.71875rem", "$type": "fontSizes" }
+    },
+    "lineHeights": {
+      "hero": { "$value": "1.06", "$type": "lineHeights" },
+      "heading": { "$value": "1.2", "$type": "lineHeights" },
+      "body": { "$value": "1.65", "$type": "lineHeights" }
+    },
+    "borderRadius": {
+      "container": { "$value": "14px", "$type": "borderRadius" },
+      "card": { "$value": "10px", "$type": "borderRadius" },
+      "control": { "$value": "8px", "$type": "borderRadius" }
+    },
+    "spacing": {
+      "pageMax": { "$value": "1360px", "$type": "dimension" },
+      "headerHeight": { "$value": "64px", "$type": "dimension" },
+      "cardPadding": { "$value": "28px", "$type": "dimension" },
+      "sectionGap": { "$value": "40px", "$type": "dimension" }
+    }
+  },
+  "obsidian-noir": {
+    "color": {
+      "canvas": { "$value": "#050506", "$type": "color" },
+      "surface": { "$value": "#0D0D10", "$type": "color" },
+      "surfaceSubtle": { "$value": "#141419", "$type": "color" },
+      "surfaceHover": { "$value": "#1B1B22", "$type": "color" },
+      "surfaceInset": { "$value": "#08080A", "$type": "color" },
+      "border": { "$value": "rgba(245, 243, 238, 0.09)", "$type": "color" },
+      "borderStrong": { "$value": "rgba(245, 243, 238, 0.20)", "$type": "color" },
+      "inkPrimary": { "$value": "#F5F3EE", "$type": "color" },
+      "inkSecondary": { "$value": "#B8B5AD", "$type": "color" },
+      "inkMuted": { "$value": "#84817B", "$type": "color" },
+      "accentGold": { "$value": "#D6B26E", "$type": "color" },
+      "accentGoldHover": { "$value": "#E5C585", "$type": "color" },
+      "verifiedJade": { "$value": "#45C494", "$type": "color" },
+      "danger": { "$value": "#F87171", "$type": "color" }
+    }
+  },
+  "alabaster-light": {
+    "color": {
+      "canvas": { "$value": "#F6F4EF", "$type": "color" },
+      "surface": { "$value": "#FFFFFF", "$type": "color" },
+      "surfaceSubtle": { "$value": "#F0EDE5", "$type": "color" },
+      "surfaceHover": { "$value": "#F8F6F1", "$type": "color" },
+      "surfaceInset": { "$value": "#F5F3ED", "$type": "color" },
+      "border": { "$value": "rgba(17, 17, 20, 0.10)", "$type": "color" },
+      "borderStrong": { "$value": "rgba(17, 17, 20, 0.22)", "$type": "color" },
+      "inkPrimary": { "$value": "#0E0E11", "$type": "color" },
+      "inkSecondary": { "$value": "#43434A", "$type": "color" },
+      "inkMuted": { "$value": "#686871", "$type": "color" },
+      "accentGold": { "$value": "#9A742E", "$type": "color" },
+      "accentGoldHover": { "$value": "#7D5D22", "$type": "color" },
+      "verifiedJade": { "$value": "#0F7652", "$type": "color" },
+      "danger": { "$value": "#B42318", "$type": "color" }
+    }
+  }
+}

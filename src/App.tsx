@@ -5,8 +5,10 @@ import {
   acceptTenantPropertyInvite,
   createDemoWorkspaceForUser,
   createInspectionRecord,
+  createInsuranceClaimFirestore,
   createPropertyRecord,
   createRoomRecord,
+  createSecurityDepositFirestore,
   finalizeAndSealInspection,
   getOrCreateUserProfile,
   inviteTenantToProperty,
@@ -19,12 +21,19 @@ import {
   saveInspectionImageRecord,
   signInspectionRecord,
   updateFindingReviewStatus,
+  updateInsuranceClaimFirestore,
+  updateSecurityDepositFirestore,
   updateUserProfile,
   type WorkspaceData,
 } from './services/firestoreService';
 import {
+  addDemoDepositDeduction,
+  acknowledgeDemoDepositRefund,
   attemptDeleteEvidencePhoto,
+  createAnnexureLink,
+  createDemoDepositDemand,
   createDemoSession,
+  createInsuranceClaim,
   fetchAuditChainVerification,
   fetchDemoAccounts,
   fetchDemoWorkspace,
@@ -33,37 +42,53 @@ import {
   generateInspectionPdf,
   postDemoComment,
   raiseDemoDispute,
+  recordDemoDepositPayment,
+  recordDemoDepositRefund,
+  recordInsuranceClaimDecision,
   replaceEvidencePhoto,
   requestDemoDisputeManualReview,
   resetDemoWorkspace,
   resolveDemoDispute,
+  reverifyInsuranceClaim,
+  reviewDemoDepositDeduction,
   reviewDemoFinding,
+  revokeAnnexureLink,
   runSixSeatAnalysis,
   sealEvidenceManifest,
   setInMemoryDemoToken,
   toggleAdminDemoMode,
+  uploadClaimFnolPhoto,
   uploadInspectionPhoto,
+  verifyDemoDepositPayment,
   type ServerHealthStatus,
 } from './services/apiClient';
-import type {
-  AuditChainVerification,
-  DemoAccountInfo,
-  Inspection,
-  InspectionType,
-  Property,
-  PropertyType,
-  RoomType,
-  UserProfile,
-  UserRole,
-  VisualFinding,
+import {
+  computeDepositSummary,
+  type AuditChainVerification,
+  type DemoAccountInfo,
+  type DepositDeductionItem,
+  type Inspection,
+  type InspectionType,
+  type Property,
+  type PropertyType,
+  type RoomType,
+  type SecurityDepositLedger,
+  type UserProfile,
+  type UserRole,
+  type VisualFinding,
 } from './types/domain';
 import { AuthScreen } from './components/AuthScreen';
+import { ProofSnapLogo } from './components/brand/ProofSnapLogo';
 import { ImageTrustAnalyzerPage } from './components/ImageTrustAnalyzerPanel';
 import { AppShell, type NavSection } from './layouts/AppShell';
 import { OverviewPage } from './pages/OverviewPage';
 import { PropertiesPage } from './pages/PropertiesPage';
 import { InspectionWorkspacePage } from './pages/InspectionWorkspacePage';
 import { EvidenceTimelinePage } from './pages/EvidenceTimelinePage';
+import { DepositsPage } from './pages/DepositsPage';
+import { InsuranceClaimsPage } from './pages/InsuranceClaimsPage';
+import { AnnexureApiPage } from './pages/AnnexureApiPage';
+import { AnnexurePortalPage } from './pages/AnnexurePortalPage';
 import {
   ComparisonsPage,
   ReportsPage,
@@ -83,11 +108,39 @@ const EMPTY_WORKSPACE: WorkspaceData = {
   comments: [],
   disputes: [],
   reports: [],
+  deposits: [],
+  annexureLinks: [],
+  insuranceClaims: [],
   auditLogs: [],
   invitedProperties: [],
 };
 
+function deriveDepositStatusClient(deposit: SecurityDepositLedger): SecurityDepositLedger['status'] {
+  const summary = computeDepositSummary(deposit);
+  if (deposit.paidAmount <= 0) return 'demand_issued';
+  if (deposit.returnedAmount > 0) {
+    if (deposit.returnedAmount >= deposit.paidAmount && summary.acceptedDeductions === 0) {
+      return 'returned';
+    }
+    return deposit.returnedAmount >= Math.max(0, deposit.paidAmount - summary.acceptedDeductions)
+      ? 'partially_returned'
+      : 'settlement_pending';
+  }
+  if (!deposit.paymentVerifiedByLandlord && deposit.paidAmount > 0) {
+    return 'payment_submitted';
+  }
+  if (deposit.deductions.some((d) => d.category !== 'normal_wear_excluded' && d.status !== 'waived')) {
+    return 'settlement_pending';
+  }
+  return 'held';
+}
+
 export function App() {
+  const [annexureToken, setAnnexureToken] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null;
+    const tok = new URLSearchParams(window.location.search).get('annexure');
+    return tok && tok.trim().length > 0 ? tok.trim() : null;
+  });
   const [authReady, setAuthReady] = useState(false);
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [preferredRole, setPreferredRole] = useState<UserRole>('landlord');
@@ -230,10 +283,26 @@ export function App() {
     return unsubscribe;
   }, [preferredRole, refreshWorkspace, demoAccount]);
 
+  // Public capability-token WhatsApp Verification Annexure (no standalone login required)
+  if (annexureToken) {
+    return (
+      <AnnexurePortalPage
+        token={annexureToken}
+        onBackToApp={() => {
+          const url = new URL(window.location.href);
+          url.searchParams.delete('annexure');
+          window.history.replaceState({}, '', url.toString());
+          setAnnexureToken(null);
+        }}
+      />
+    );
+  }
+
   if (!authReady) {
     return (
-      <div className="min-h-screen bg-[#F8F7F4] flex items-center justify-center">
-        <p className="text-sm text-[#526071] font-mono">Loading ProofSnap 2.0…</p>
+      <div className="min-h-screen bg-[#050506] flex flex-col items-center justify-center gap-4">
+        <ProofSnapLogo size={38} showWordmark tone="dark" />
+        <p className="text-xs text-[#84817B] font-mono">Loading ProofSnap 2.0…</p>
       </div>
     );
   }
@@ -283,8 +352,9 @@ export function App() {
 
   if (!profile) {
     return (
-      <div className="min-h-screen bg-[#F8F7F4] flex items-center justify-center">
-        <p className="text-sm text-[#526071] font-mono">Initializing workspace profile…</p>
+      <div className="min-h-screen bg-[#050506] flex flex-col items-center justify-center gap-4">
+        <ProofSnapLogo size={38} showWordmark tone="dark" />
+        <p className="text-xs text-[#84817B] font-mono">Initializing workspace profile…</p>
       </div>
     );
   }
@@ -327,10 +397,13 @@ export function App() {
     overview: 'Overview',
     properties: 'Properties',
     inspections: 'Inspections',
+    deposits: 'Security Deposits',
+    claims: 'Insurance Claims',
     timeline: 'Evidence Timeline',
     comparisons: 'Comparisons',
     trust: 'Image Trust Analyzer',
     reports: 'Reports',
+    annexure: 'Annexure API',
     team: 'Team & Audit',
     settings: 'Settings',
   };
@@ -405,6 +478,8 @@ export function App() {
               comments={workspace.comments}
               disputes={workspace.disputes}
               reports={workspace.reports}
+              deposits={workspace.deposits}
+              insuranceClaims={workspace.insuranceClaims}
               isDemoSession={isDemoSession}
               seedingDemo={seedingDemo}
               onLoadDemo={handleLoadDemo}
@@ -415,6 +490,8 @@ export function App() {
               }}
               onOpenInspection={openInspection}
               onOpenProperty={openProperty}
+              onOpenDeposits={() => setActiveNav('deposits')}
+              onOpenClaims={() => setActiveNav('claims')}
               onOpenTimeline={() => setActiveNav('timeline')}
               onOpenTrustAnalyzer={() => setActiveNav('trust')}
               onOpenReports={() => setActiveNav('reports')}
@@ -750,6 +827,323 @@ export function App() {
             />
           )}
 
+          {activeNav === 'deposits' && (
+            <DepositsPage
+              profile={profile}
+              properties={workspace.properties}
+              deposits={workspace.deposits}
+              findings={workspace.findings}
+              isDemoSession={isDemoSession}
+              onCreateDemand={async (params) => {
+                if (isDemoSession) {
+                  await createDemoDepositDemand(params);
+                  await refreshDemoWorkspace();
+                } else if (firebaseUser) {
+                  const property = workspace.properties.find((p) => p.id === params.propertyId);
+                  if (!property) throw new Error('Property not found.');
+                  await createSecurityDepositFirestore({
+                    property,
+                    actorUid: profile.uid,
+                    actorName: profile.displayName,
+                    ...params,
+                  });
+                  await refreshWorkspace(firebaseUser);
+                }
+              }}
+              onRecordPayment={async (depositId, params) => {
+                if (isDemoSession) {
+                  await recordDemoDepositPayment(depositId, params);
+                  await refreshDemoWorkspace();
+                } else if (firebaseUser) {
+                  const existing = workspace.deposits.find((d) => d.id === depositId);
+                  if (!existing) throw new Error('Deposit record not found.');
+                  const now = new Date().toISOString();
+                  const canVerify =
+                    profile.role === 'landlord' ||
+                    profile.role === 'property_manager' ||
+                    profile.role === 'admin';
+                  const updated: SecurityDepositLedger = {
+                    ...existing,
+                    paidAmount: Math.min(existing.demandedAmount * 2, params.paidAmount),
+                    paymentMethod: params.paymentMethod.trim(),
+                    paymentReference: params.paymentReference.trim(),
+                    paidAt: now,
+                    paymentVerifiedByLandlord: canVerify ? true : existing.paymentVerifiedByLandlord,
+                    paymentVerifiedAt: canVerify ? now : existing.paymentVerifiedAt,
+                  };
+                  updated.status = deriveDepositStatusClient(updated);
+                  await updateSecurityDepositFirestore(depositId, {
+                    paidAmount: updated.paidAmount,
+                    paymentMethod: updated.paymentMethod,
+                    paymentReference: updated.paymentReference,
+                    paidAt: updated.paidAt,
+                    paymentVerifiedByLandlord: updated.paymentVerifiedByLandlord,
+                    paymentVerifiedAt: updated.paymentVerifiedAt,
+                    status: updated.status,
+                  });
+                  await refreshWorkspace(firebaseUser);
+                }
+              }}
+              onVerifyPayment={async (depositId) => {
+                if (isDemoSession) {
+                  await verifyDemoDepositPayment(depositId);
+                  await refreshDemoWorkspace();
+                } else if (firebaseUser) {
+                  const existing = workspace.deposits.find((d) => d.id === depositId);
+                  if (!existing) throw new Error('Deposit record not found.');
+                  const now = new Date().toISOString();
+                  const updated: SecurityDepositLedger = {
+                    ...existing,
+                    paymentVerifiedByLandlord: true,
+                    paymentVerifiedAt: now,
+                  };
+                  updated.status = deriveDepositStatusClient(updated);
+                  await updateSecurityDepositFirestore(depositId, {
+                    paymentVerifiedByLandlord: true,
+                    paymentVerifiedAt: now,
+                    status: updated.status,
+                  });
+                  await refreshWorkspace(firebaseUser);
+                }
+              }}
+              onAddDeduction={async (depositId, params) => {
+                if (isDemoSession) {
+                  await addDemoDepositDeduction(depositId, params);
+                  await refreshDemoWorkspace();
+                } else if (firebaseUser) {
+                  const existing = workspace.deposits.find((d) => d.id === depositId);
+                  if (!existing) throw new Error('Deposit record not found.');
+                  const now = new Date().toISOString();
+                  const isNormalWear = params.category === 'normal_wear_excluded';
+                  const item: DepositDeductionItem = {
+                    id: `ded_${Date.now().toString(36)}`,
+                    description: params.description.trim(),
+                    category: params.category,
+                    amount: isNormalWear ? 0 : params.amount,
+                    status: isNormalWear ? 'waived' : 'proposed',
+                    linkedFindingId: params.linkedFindingId || undefined,
+                    evidenceNote: params.evidenceNote?.trim(),
+                    proposedBy: profile.uid,
+                    proposedByRole: profile.role,
+                    proposedAt: now,
+                  };
+                  const nextDeductions = [...existing.deductions, item];
+                  const nextStatus = deriveDepositStatusClient({ ...existing, deductions: nextDeductions });
+                  await updateSecurityDepositFirestore(depositId, {
+                    deductions: nextDeductions,
+                    status: nextStatus,
+                  });
+                  await refreshWorkspace(firebaseUser);
+                }
+              }}
+              onReviewDeduction={async (depositId, deductionId, params) => {
+                if (isDemoSession) {
+                  await reviewDemoDepositDeduction(depositId, deductionId, params);
+                  await refreshDemoWorkspace();
+                } else if (firebaseUser) {
+                  const existing = workspace.deposits.find((d) => d.id === depositId);
+                  if (!existing) throw new Error('Deposit record not found.');
+                  const now = new Date().toISOString();
+                  const nextDeductions = existing.deductions.map((item) =>
+                    item.id === deductionId
+                      ? {
+                          ...item,
+                          status: params.status,
+                          reviewedBy: profile.uid,
+                          reviewedAt: now,
+                          disputeNote: params.note?.trim() || item.disputeNote,
+                        }
+                      : item,
+                  );
+                  const nextStatus = deriveDepositStatusClient({ ...existing, deductions: nextDeductions });
+                  await updateSecurityDepositFirestore(depositId, {
+                    deductions: nextDeductions,
+                    status: nextStatus,
+                  });
+                  await refreshWorkspace(firebaseUser);
+                }
+              }}
+              onRecordRefund={async (depositId, params) => {
+                if (isDemoSession) {
+                  await recordDemoDepositRefund(depositId, params);
+                  await refreshDemoWorkspace();
+                } else if (firebaseUser) {
+                  const existing = workspace.deposits.find((d) => d.id === depositId);
+                  if (!existing) throw new Error('Deposit record not found.');
+                  if (params.returnedAmount > existing.paidAmount) {
+                    throw new Error('Refund amount cannot exceed the amount paid by the tenant.');
+                  }
+                  const now = new Date().toISOString();
+                  const updated: SecurityDepositLedger = {
+                    ...existing,
+                    returnedAmount: params.returnedAmount,
+                    refundMethod: params.refundMethod.trim(),
+                    refundReference: params.refundReference.trim(),
+                    returnedAt: now,
+                    notes: params.notes?.trim() || existing.notes,
+                  };
+                  updated.status = deriveDepositStatusClient(updated);
+                  await updateSecurityDepositFirestore(depositId, {
+                    returnedAmount: updated.returnedAmount,
+                    refundMethod: updated.refundMethod,
+                    refundReference: updated.refundReference,
+                    returnedAt: updated.returnedAt,
+                    notes: updated.notes,
+                    status: updated.status,
+                  });
+                  await refreshWorkspace(firebaseUser);
+                }
+              }}
+              onAcknowledgeRefund={async (depositId) => {
+                if (isDemoSession) {
+                  await acknowledgeDemoDepositRefund(depositId);
+                  await refreshDemoWorkspace();
+                } else if (firebaseUser) {
+                  const now = new Date().toISOString();
+                  await updateSecurityDepositFirestore(depositId, {
+                    refundAcknowledgedByTenant: true,
+                    refundAcknowledgedAt: now,
+                  });
+                  await refreshWorkspace(firebaseUser);
+                }
+              }}
+              onGenerateWhatsappAnnexure={async (deposit, property) => {
+                const link = await createAnnexureLink({
+                  propertyId: property.id,
+                  depositId: deposit.id,
+                  leaseReference: deposit.leaseReference,
+                  partnerName: 'ProofSnap Deposit Ledger',
+                  title: `${property.name} — Security Deposit & Condition Annexure`,
+                  recipientLabel: deposit.tenantName || 'Tenant / Co-signer',
+                  channel: 'whatsapp',
+                  scope: 'full_annexure',
+                  ttlDays: 90,
+                });
+                if (isDemoSession) {
+                  await refreshDemoWorkspace();
+                } else if (firebaseUser) {
+                  await refreshWorkspace(firebaseUser);
+                }
+                return link;
+              }}
+              onOpenInspection={openInspection}
+            />
+          )}
+
+          {activeNav === 'claims' && (
+            <InsuranceClaimsPage
+              profile={profile}
+              properties={workspace.properties}
+              rooms={workspace.rooms}
+              images={workspace.images}
+              claims={workspace.insuranceClaims}
+              isDemoSession={isDemoSession}
+              onCreateClaim={async (params) => {
+                if (isDemoSession) {
+                  const created = await createInsuranceClaim(params);
+                  await refreshDemoWorkspace();
+                  return created;
+                }
+                const property = workspace.properties.find((p) => p.id === params.propertyId);
+                if (!property || !firebaseUser) throw new Error('Property not found.');
+                const baseline = params.prePolicyBaselineImageId
+                  ? workspace.images.find((im) => im.id === params.prePolicyBaselineImageId)
+                  : undefined;
+                const fnol = params.fnolImageId
+                  ? workspace.images.find((im) => im.id === params.fnolImageId)
+                  : undefined;
+                const created = await createInsuranceClaimFirestore({
+                  property,
+                  actorUid: profile.uid,
+                  actorName: profile.displayName,
+                  ...params,
+                  prePolicyBaselineUrl: baseline?.fileUrl,
+                  fnolImageUrl: fnol?.fileUrl,
+                });
+                await refreshWorkspace(firebaseUser);
+                return created;
+              }}
+              onReverifyClaim={async (claimId) => {
+                if (isDemoSession) {
+                  const updated = await reverifyInsuranceClaim(claimId);
+                  await refreshDemoWorkspace();
+                  return updated;
+                }
+                const existing = workspace.insuranceClaims.find((c) => c.id === claimId);
+                if (!existing) throw new Error('Claim not found.');
+                return existing;
+              }}
+              onUploadFnolPhoto={async (claimId, file, captureMethod) => {
+                if (isDemoSession) {
+                  const res = await uploadClaimFnolPhoto(claimId, file, captureMethod);
+                  await refreshDemoWorkspace();
+                  return res.claim;
+                }
+                if (!firebaseUser) throw new Error('Sign in required.');
+                const existing = workspace.insuranceClaims.find((c) => c.id === claimId);
+                if (!existing) throw new Error('Claim not found.');
+                const uploaded = await uploadInspectionPhoto({
+                  file,
+                  propertyId: existing.propertyId,
+                  inspectionId: existing.linkedInspectionId || existing.id,
+                  roomId: existing.roomId || 'room_fnol',
+                  surfaceTag: existing.roomLabel || 'FNOL Claim Surface',
+                  viewpointLabel: `FNOL — ${existing.policyNumber}`,
+                  captureMethod,
+                  includeGpsConsent: false,
+                  clientCapturedAt: new Date(file.lastModified).toISOString(),
+                });
+                const nowIso = new Date().toISOString();
+                await updateInsuranceClaimFirestore(claimId, {
+                  fnolImageId: uploaded.id,
+                  fnolImageUrl: uploaded.fileUrl,
+                  fnolSubmittedAt: nowIso,
+                  claimStage: 'fnol_submitted',
+                });
+                await refreshWorkspace(firebaseUser);
+                return { ...existing, fnolImageId: uploaded.id, fnolImageUrl: uploaded.fileUrl };
+              }}
+              onRecordDecision={async (claimId, params) => {
+                if (isDemoSession) {
+                  const updated = await recordInsuranceClaimDecision(claimId, params);
+                  await refreshDemoWorkspace();
+                  return updated;
+                }
+                if (!firebaseUser) throw new Error('Sign in required.');
+                const existing = workspace.insuranceClaims.find((c) => c.id === claimId);
+                if (!existing) throw new Error('Claim not found.');
+                const nowIso = new Date().toISOString();
+                const stageMap = {
+                  approved_for_payout: 'approved_for_payout',
+                  escalated_siu: 'siu_fraud_hold',
+                  needs_field_adjuster: 'adjuster_review',
+                  rejected_preexisting: 'rejected',
+                  rejected_tampered: 'rejected',
+                } as const;
+                const decisionObj = {
+                  decision: params.decision,
+                  approvedPayout:
+                    params.decision === 'approved_for_payout' ? params.approvedPayout : 0,
+                  rationale: params.rationale.trim(),
+                  decidedBy: profile.uid,
+                  decidedByName: profile.displayName,
+                  decidedAt: nowIso,
+                };
+                await updateInsuranceClaimFirestore(claimId, {
+                  adjusterDecision: decisionObj,
+                  claimStage: stageMap[params.decision],
+                });
+                await refreshWorkspace(firebaseUser);
+                return {
+                  ...existing,
+                  adjusterDecision: decisionObj,
+                  claimStage: stageMap[params.decision],
+                };
+              }}
+              onOpenInspection={openInspection}
+            />
+          )}
+
           {activeNav === 'timeline' && (
             <EvidenceTimelinePage
               properties={workspace.properties}
@@ -813,6 +1207,33 @@ export function App() {
               inspections={workspace.inspections}
               reports={workspace.reports}
               onOpenInspection={openInspection}
+            />
+          )}
+
+          {activeNav === 'annexure' && (
+            <AnnexureApiPage
+              profile={profile}
+              properties={workspace.properties}
+              deposits={workspace.deposits}
+              annexureLinks={workspace.annexureLinks}
+              isDemoSession={isDemoSession}
+              onCreateAnnexure={async (params) => {
+                const link = await createAnnexureLink(params);
+                if (isDemoSession) {
+                  await refreshDemoWorkspace();
+                } else if (firebaseUser) {
+                  await refreshWorkspace(firebaseUser);
+                }
+                return link;
+              }}
+              onRevokeAnnexure={async (annexureId) => {
+                await revokeAnnexureLink(annexureId);
+                if (isDemoSession) {
+                  await refreshDemoWorkspace();
+                } else if (firebaseUser) {
+                  await refreshWorkspace(firebaseUser);
+                }
+              }}
             />
           )}
 

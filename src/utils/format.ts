@@ -68,3 +68,13 @@ export function humanizeLabel(str: string): string {
     .replace(/_/g, ' ')
     .replace(/\b\w/g, (m) => m.toUpperCase());
 }
+
+export function formatMoney(amount: number, currency: 'INR' | 'USD' | 'GBP' = 'INR'): string {
+  const locale = currency === 'INR' ? 'en-IN' : currency === 'GBP' ? 'en-GB' : 'en-US';
+  return new Intl.NumberFormat(locale, {
+    style: 'currency',
+    currency,
+    maximumFractionDigits: 0,
+  }).format(Number.isFinite(amount) ? amount : 0);
+}
+

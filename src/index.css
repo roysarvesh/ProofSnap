@@ -1,21 +1,29 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
-  --font-display: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
-  --font-sans: "DM Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-display: "Fraunces", Georgia, "Times New Roman", serif;
+  --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
 }
 
 @layer base {
   html {
     font-family: var(--font-sans);
-    color: #0F1E36;
-    background-color: #F8F7F4;
+    color: #111114;
+    background-color: #050506;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
   }
 
   h1, h2, h3, h4 {
-    font-family: var(--font-display);
+    font-family: var(--font-sans);
     text-wrap: balance;
+  }
+
+  .font-editorial {
+    font-family: var(--font-display);
+    font-variation-settings: "opsz" 72, "SOFT" 30;
   }
 
   .tabular-nums {
@@ -23,7 +31,288 @@
   }
 }
 
-/* Custom subtle scrollbars for workspace panels */
+/* ==========================================================================
+   ProofSnap 2.0 — Obsidian Noir (Default) & Alabaster Archival (Light) Tokens
+   Zero blue/navy cast: pure obsidian carbon + champagne gold + jade seal.
+   Mirrored in /design-tokens/proofsnap.figma-tokens.json for Figma Tokens Studio.
+   ========================================================================== */
+[data-landing-theme="dark"] {
+  --lp-canvas: #050506;
+  --lp-canvas-accent: #0A0A0D;
+  --lp-surface: #0D0D10;
+  --lp-surface-subtle: #141419;
+  --lp-surface-hover: #1B1B22;
+  --lp-surface-inset: #08080A;
+  --lp-border: rgba(245, 243, 238, 0.09);
+  --lp-border-strong: rgba(245, 243, 238, 0.20);
+  --lp-ink: #F5F3EE;
+  --lp-ink-secondary: #B8B5AD;
+  --lp-ink-muted: #84817B;
+  --lp-accent: #D6B26E;
+  --lp-accent-hover: #E5C585;
+  --lp-accent-soft: rgba(214, 178, 110, 0.12);
+  --lp-accent-border: rgba(214, 178, 110, 0.36);
+  --lp-accent-ink: #070708;
+  --lp-cta-primary-bg: #D6B26E;
+  --lp-cta-primary-hover: #E5C585;
+  --lp-cta-primary-ink: #070708;
+  --lp-verified: #45C494;
+  --lp-verified-soft: rgba(69, 196, 148, 0.11);
+  --lp-danger: #F87171;
+  --lp-danger-bg: rgba(239, 68, 68, 0.11);
+  --lp-danger-border: rgba(248, 113, 113, 0.34);
+  --lp-focus-ring: #D6B26E;
+  --lp-shadow-card: 0 1px 0 rgba(255, 255, 255, 0.04);
+}
+
+[data-landing-theme="light"] {
+  --lp-canvas: #F6F4EF;
+  --lp-canvas-accent: #EEEAE0;
+  --lp-surface: #FFFFFF;
+  --lp-surface-subtle: #F0EDE5;
+  --lp-surface-hover: #F8F6F1;
+  --lp-surface-inset: #F5F3ED;
+  --lp-border: rgba(17, 17, 20, 0.10);
+  --lp-border-strong: rgba(17, 17, 20, 0.22);
+  --lp-ink: #0E0E11;
+  --lp-ink-secondary: #43434A;
+  --lp-ink-muted: #686871;
+  --lp-accent: #9A742E;
+  --lp-accent-hover: #7D5D22;
+  --lp-accent-soft: rgba(154, 116, 46, 0.10);
+  --lp-accent-border: rgba(154, 116, 46, 0.34);
+  --lp-accent-ink: #FFFFFF;
+  --lp-cta-primary-bg: #0E0E11;
+  --lp-cta-primary-hover: #222228;
+  --lp-cta-primary-ink: #F5F3EE;
+  --lp-verified: #0F7652;
+  --lp-verified-soft: rgba(15, 118, 82, 0.09);
+  --lp-danger: #B42318;
+  --lp-danger-bg: #FEF2F2;
+  --lp-danger-border: #F5B7B1;
+  --lp-focus-ring: #9A742E;
+  --lp-shadow-card: 0 1px 2px rgba(14, 14, 17, 0.05);
+}
+
+/* ==========================================================================
+   Restrained Motion System — Compositor-Only (transform, opacity)
+   ========================================================================== */
+:root {
+  --lp-ease-detent: cubic-bezier(0.16, 1, 0.3, 1);
+  --lp-ease-standard: cubic-bezier(0.22, 1, 0.36, 1);
+  --lp-dur-micro: 160ms;
+  --lp-dur-detent: 340ms;
+}
+
+@keyframes lp-seal-ring {
+  0% {
+    transform: scale(0.92);
+    opacity: 0.65;
+  }
+  70% {
+    transform: scale(1.22);
+    opacity: 0.12;
+  }
+  100% {
+    transform: scale(1.28);
+    opacity: 0;
+  }
+}
+
+@keyframes lp-aperture-in {
+  0% {
+    opacity: 0;
+    transform: scale(0.975);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+/* Editorial Masked Headline Reveal */
+@keyframes lp-text-reveal {
+  0% {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Cycling Editorial Focus Phrase Glide */
+@keyframes lp-phrase-enter {
+  0% {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Subtle Champagne-Gold Gradient Sweep on Animated Headline Accent */
+@keyframes lp-gold-shimmer {
+  0% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
+}
+
+/* Animated ProofSnap Logo — Optical Viewfinder & Aperture Detent */
+@keyframes lp-logo-aperture-breathe {
+  0%, 100% {
+    transform: rotate(0deg) scale(1);
+    opacity: 0.92;
+  }
+  50% {
+    transform: rotate(22.5deg) scale(0.94);
+    opacity: 1;
+  }
+}
+
+@keyframes lp-logo-diamond-pulse {
+  0%, 100% {
+    transform: scale(1);
+    opacity: 0.9;
+  }
+  50% {
+    transform: scale(1.16);
+    opacity: 1;
+  }
+}
+
+.lp-text-reveal-1 {
+  animation: lp-text-reveal 480ms var(--lp-ease-detent) 40ms both;
+}
+
+.lp-text-reveal-2 {
+  animation: lp-text-reveal 520ms var(--lp-ease-detent) 140ms both;
+}
+
+.lp-text-reveal-3 {
+  animation: lp-text-reveal 560ms var(--lp-ease-detent) 230ms both;
+}
+
+.lp-phrase-slot {
+  animation: lp-phrase-enter 420ms var(--lp-ease-detent) both;
+}
+
+.lp-gold-text {
+  background-image: linear-gradient(
+    105deg,
+    var(--lp-accent) 0%,
+    #F3DEB0 42%,
+    var(--lp-accent) 76%,
+    #B68C45 100%
+  );
+  background-size: 220% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: lp-gold-shimmer 7s ease-in-out infinite;
+}
+
+[data-landing-theme="light"] .lp-gold-text {
+  background-image: linear-gradient(
+    105deg,
+    #8A6320 0%,
+    #C59643 48%,
+    #7D591B 100%
+  );
+}
+
+.lp-logo-aperture {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: lp-logo-aperture-breathe 6.5s var(--lp-ease-standard) infinite;
+}
+
+.lp-logo-diamond {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: lp-logo-diamond-pulse 3.6s var(--lp-ease-standard) infinite;
+}
+
+.group:hover .lp-logo-aperture {
+  transform: rotate(45deg) scale(0.96);
+  transition: transform 320ms var(--lp-ease-detent);
+}
+
+.lp-seal-outer {
+  transform-box: fill-box;
+  transform-origin: center;
+  opacity: 0.35;
+  transition: transform var(--lp-dur-micro) var(--lp-ease-detent),
+    opacity var(--lp-dur-micro) var(--lp-ease-detent);
+}
+
+.group:hover .lp-seal-outer,
+.lp-seal-active .lp-seal-outer {
+  animation: lp-seal-ring 1.6s var(--lp-ease-detent) infinite;
+}
+
+.lp-aperture-panel {
+  animation: lp-aperture-in var(--lp-dur-detent) var(--lp-ease-detent) both;
+}
+
+.lp-detent-card {
+  transition: transform var(--lp-dur-micro) var(--lp-ease-detent),
+    opacity var(--lp-dur-micro) var(--lp-ease-detent),
+    border-color var(--lp-dur-micro) var(--lp-ease-standard),
+    background-color var(--lp-dur-micro) var(--lp-ease-standard);
+}
+
+.lp-detent-card:hover:not(:disabled) {
+  transform: translateY(-1px);
+}
+
+.lp-detent-card:active:not(:disabled) {
+  transform: scale(0.992);
+}
+
+.lp-media-frame img {
+  transition: transform 420ms var(--lp-ease-detent);
+}
+
+.lp-media-frame:hover img {
+  transform: scale(1.015);
+}
+
+.lp-focus-ring:focus-visible {
+  outline: 2px solid var(--lp-focus-ring);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lp-seal-outer,
+  .group:hover .lp-seal-outer,
+  .lp-seal-active .lp-seal-outer,
+  .lp-aperture-panel,
+  .lp-detent-card,
+  .lp-media-frame img,
+  .lp-text-reveal-1,
+  .lp-text-reveal-2,
+  .lp-text-reveal-3,
+  .lp-phrase-slot,
+  .lp-gold-text,
+  .lp-logo-aperture,
+  .lp-logo-diamond {
+    animation: none !important;
+    transition-duration: 0.01ms !important;
+    transform: none !important;
+  }
+}
+
+/* Subtle architectural scrollbars */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -34,10 +323,10 @@
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #D6D2C9;
+  background: #3A3A42;
   border-radius: 3px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #B4AEA2;
+  background: #55555F;
 }

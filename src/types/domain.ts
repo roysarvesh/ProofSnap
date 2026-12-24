@@ -498,3 +498,388 @@ export const CLASSIFICATION_META: Record<
     description: 'Alignment, lighting, occlusion, or image clarity prevents a confident conclusion.',
   },
 };
+
+// ------------------------------------------------------------------
+// Security Deposit Ledger & Move-Out Settlement Transparency
+// ------------------------------------------------------------------
+export type DepositStatus =
+  | 'demand_issued'
+  | 'payment_submitted'
+  | 'held'
+  | 'settlement_pending'
+  | 'partially_returned'
+  | 'returned';
+
+export type DepositCustodyType =
+  | 'landlord_direct'
+  | 'escrow_locker'
+  | 'surety_bond';
+
+export type DepositDeductionCategory =
+  | 'damage'
+  | 'missing_item'
+  | 'cleanliness'
+  | 'utility_arrears'
+  | 'normal_wear_excluded';
+
+export type DepositDeductionStatus =
+  | 'proposed'
+  | 'accepted'
+  | 'disputed'
+  | 'waived';
+
+export interface DepositDeductionItem {
+  id: string;
+  description: string;
+  category: DepositDeductionCategory;
+  amount: number;
+  status: DepositDeductionStatus;
+  linkedFindingId?: string;
+  linkedEvidenceId?: string;
+  evidenceNote?: string;
+  proposedBy: string;
+  proposedByRole: UserRole;
+  proposedAt: string;
+  reviewedBy?: string;
+  reviewedAt?: string;
+  disputeNote?: string;
+}
+
+export interface SecurityDepositLedger {
+  id: string;
+  propertyId: string;
+  ownerId: string;
+  participantIds?: string[];
+  landlordName: string;
+  tenantId?: string;
+  tenantName?: string;
+  leaseReference: string;
+  currency: 'INR' | 'USD' | 'GBP';
+  monthlyRent: number;
+  demandedAmount: number;
+  custodyType: DepositCustodyType;
+  status: DepositStatus;
+  demandedAt: string;
+  dueDate?: string;
+  // Payment made by tenant
+  paidAmount: number;
+  paymentMethod?: string;
+  paymentReference?: string;
+  paidAt?: string;
+  paymentVerifiedByLandlord?: boolean;
+  paymentVerifiedAt?: string;
+  // Move-out settlement & return
+  deductions: DepositDeductionItem[];
+  returnedAmount: number;
+  refundMethod?: string;
+  refundReference?: string;
+  returnedAt?: string;
+  refundAcknowledgedByTenant?: boolean;
+  refundAcknowledgedAt?: string;
+  notes?: string;
+  isDemo?: boolean;
+  demoLabel?: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export const DEPOSIT_STATUS_META: Record<
+  DepositStatus,
+  { label: string; tone: 'emerald' | 'amber' | 'crimson' | 'slate' }
+> = {
+  demand_issued: { label: 'Demand Issued', tone: 'amber' },
+  payment_submitted: { label: 'Payment Submitted', tone: 'amber' },
+  held: { label: 'Paid & Held', tone: 'emerald' },
+  settlement_pending: { label: 'Move-Out Settlement', tone: 'crimson' },
+  partially_returned: { label: 'Partially Returned', tone: 'slate' },
+  returned: { label: 'Returned in Full', tone: 'emerald' },
+};
+
+export const DEPOSIT_CUSTODY_META: Record<DepositCustodyType, string> = {
+  landlord_direct: 'Landlord Held',
+  escrow_locker: 'Escrow Locker',
+  surety_bond: 'Zero-Deposit Surety Bond',
+};
+
+// ------------------------------------------------------------------
+// Wedge B: Embedded Verification Annexure & WhatsApp Link Layer
+// ------------------------------------------------------------------
+export type AnnexureStatus = 'active' | 'acknowledged' | 'expired' | 'revoked';
+
+export interface AnnexureAcknowledgement {
+  name: string;
+  role: 'tenant' | 'landlord' | 'partner';
+  note?: string;
+  acknowledgedAt: string;
+  viaChannel: 'whatsapp_link' | 'partner_api' | 'workspace';
+}
+
+export interface AnnexureLink {
+  id: string;
+  token: string;
+  propertyId: string;
+  ownerId: string;
+  participantIds: string[];
+  depositId?: string;
+  inspectionId?: string;
+  leaseReference: string;
+  partnerName: string;
+  partnerWebhookUrl?: string;
+  title: string;
+  recipientLabel: string;
+  channel: 'whatsapp' | 'sms' | 'email' | 'api_embed';
+  status: AnnexureStatus;
+  scope: 'full_annexure' | 'deposit_only' | 'move_in_only';
+  expiresAt: string;
+  createdBy: string;
+  createdByName?: string;
+  acknowledgements: AnnexureAcknowledgement[];
+  portalPath: string;
+  whatsappShareUrl: string;
+  manifestSha256?: string;
+  isDemo?: boolean;
+  demoLabel?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PublicAnnexurePayload {
+  annexure: Omit<AnnexureLink, 'token' | 'partnerWebhookUrl'> & {
+    tokenPreview: string;
+  };
+  property: {
+    id: string;
+    name: string;
+    address: string;
+    unitNumber?: string;
+    bhkLabel?: string;
+    occupancyStatus?: string;
+    landlordName?: string;
+    tenantName?: string;
+  };
+  deposit?: SecurityDepositLedger;
+  inspections: Array<{
+    id: string;
+    type: InspectionType;
+    title: string;
+    status: InspectionStatus;
+    landlordSignedAt?: string;
+    tenantSignedAt?: string;
+    verifiedEventAt?: string;
+    imageCount: number;
+    findingCount: number;
+  }>;
+  findings: Array<{
+    id: string;
+    surface: string;
+    classification: ConditionClassification;
+    observation: string;
+    reviewStatus: VisualFinding['reviewStatus'];
+    ssimScore: number;
+  }>;
+  evidenceIntegrity: {
+    totalPhotos: number;
+    sampleHashes: string[];
+    manifestSha256?: string;
+    trustFlagsCount: number;
+  };
+  signatureValid: boolean;
+  isExpired: boolean;
+  disclosure: string;
+}
+
+export function computeDepositSummary(deposit: SecurityDepositLedger) {
+  const approvedDeductions = deposit.deductions
+    .filter(
+      (d) =>
+        d.category !== 'normal_wear_excluded' &&
+        (d.status === 'accepted' || d.status === 'proposed'),
+    )
+    .reduce((sum, d) => sum + d.amount, 0);
+  const acceptedDeductions = deposit.deductions
+    .filter((d) => d.category !== 'normal_wear_excluded' && d.status === 'accepted')
+    .reduce((sum, d) => sum + d.amount, 0);
+  const disputedDeductions = deposit.deductions
+    .filter((d) => d.category !== 'normal_wear_excluded' && d.status === 'disputed')
+    .reduce((sum, d) => sum + d.amount, 0);
+  const waivedOrWear = deposit.deductions
+    .filter((d) => d.category === 'normal_wear_excluded' || d.status === 'waived')
+    .reduce((sum, d) => sum + d.amount, 0);
+
+  const balanceDueFromTenant = Math.max(0, deposit.demandedAmount - deposit.paidAmount);
+  const projectedRefund = Math.max(0, deposit.paidAmount - approvedDeductions);
+  const maxRefundIfDisputedWaived = Math.max(0, deposit.paidAmount - acceptedDeductions);
+  const pendingRefundToTenant = Math.max(0, deposit.paidAmount - acceptedDeductions - deposit.returnedAmount);
+  return {
+    approvedDeductions,
+    acceptedDeductions,
+    disputedDeductions,
+    waivedOrWear,
+    balanceDueFromTenant,
+    projectedRefund,
+    maxRefundIfDisputedWaived,
+    pendingRefundToTenant,
+  };
+}
+
+// ------------------------------------------------------------------
+// Wedge D: Home Insurance Pre-Policy & FNOL Claim Verification
+// ------------------------------------------------------------------
+export type InsuranceClaimStage =
+  | 'pre_policy_baseline'
+  | 'fnol_submitted'
+  | 'forensics_verified'
+  | 'adjuster_review'
+  | 'siu_fraud_hold'
+  | 'approved_for_payout'
+  | 'rejected';
+
+export type InsurancePerilType =
+  | 'water_damage'
+  | 'structural_crack'
+  | 'glass_breakage'
+  | 'fire_smoke'
+  | 'flooring_damage'
+  | 'theft_missing_assets';
+
+export type InsuranceTriageRecommendation =
+  | 'fast_track_eligible'
+  | 'adjuster_review'
+  | 'siu_fraud_hold';
+
+export type InsuranceAdjusterDecisionType =
+  | 'approved_for_payout'
+  | 'escalated_siu'
+  | 'needs_field_adjuster'
+  | 'rejected_preexisting'
+  | 'rejected_tampered';
+
+export interface InsuranceVerificationSignals {
+  c2paStatus: 'verified' | 'absent' | 'tampered' | 'synthetic_marker';
+  captureIntegrity: 'controlled_in_app' | 'imported_external';
+  trustScore: number;
+  trustCategory: TrustCategory;
+  ssimScore: number;
+  alignmentStatus: 'aligned' | 'shifted' | 'unalignable';
+  lightingDelta: number;
+  changedRegionCount: number;
+  preExistingDamageDetected: boolean;
+  exifTimestampConflict: boolean;
+  editingSoftwareDetected: string | null;
+  copyMoveSuspected: boolean;
+  triageRecommendation: InsuranceTriageRecommendation;
+  fraudRiskScore: number;
+  fraudPreventedEstimate: number;
+  engineFindings: string[];
+  verifiedAt: string;
+}
+
+export interface InsuranceAdjusterDecision {
+  decision: InsuranceAdjusterDecisionType;
+  approvedPayout: number;
+  rationale: string;
+  decidedBy: string;
+  decidedByName: string;
+  decidedAt: string;
+}
+
+export interface InsuranceClaimCase {
+  id: string;
+  propertyId: string;
+  ownerId: string;
+  participantIds: string[];
+  policyNumber: string;
+  insurerName: string;
+  policyholderName: string;
+  perilType: InsurancePerilType;
+  claimStage: InsuranceClaimStage;
+  currency: 'INR' | 'USD' | 'GBP';
+  coverageLimit: number;
+  deductibleAmount: number;
+  claimedAmount: number;
+  recommendedPayout: number;
+  incidentDate: string;
+  reportedAt: string;
+  roomId?: string;
+  roomLabel?: string;
+  prePolicyBaselineImageId?: string;
+  prePolicyBaselineUrl?: string;
+  prePolicyVerifiedAt?: string;
+  fnolImageId?: string;
+  fnolImageUrl?: string;
+  fnolSubmittedAt?: string;
+  heatmapUrl?: string;
+  linkedInspectionId?: string;
+  verificationSignals?: InsuranceVerificationSignals;
+  adjusterDecision?: InsuranceAdjusterDecision;
+  notes?: string;
+  isDemo?: boolean;
+  demoLabel?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export const INSURANCE_STAGE_META: Record<
+  InsuranceClaimStage,
+  { label: string; tone: 'emerald' | 'amber' | 'crimson' | 'slate' }
+> = {
+  pre_policy_baseline: { label: 'Pre-Policy Sealed', tone: 'slate' },
+  fnol_submitted: { label: 'FNOL Submitted', tone: 'amber' },
+  forensics_verified: { label: 'Forensics Verified', tone: 'emerald' },
+  adjuster_review: { label: 'Adjuster Review', tone: 'amber' },
+  siu_fraud_hold: { label: 'SIU Fraud Hold', tone: 'crimson' },
+  approved_for_payout: { label: 'Approved for Payout', tone: 'emerald' },
+  rejected: { label: 'Claim Rejected', tone: 'crimson' },
+};
+
+export const INSURANCE_PERIL_META: Record<InsurancePerilType, string> = {
+  water_damage: 'Water & Pipe Leakage',
+  structural_crack: 'Wall & Structural Crack',
+  glass_breakage: 'Glazing & Window Breakage',
+  fire_smoke: 'Fire & Smoke Damage',
+  flooring_damage: 'Flooring & Moisture Buckling',
+  theft_missing_assets: 'Missing Fixtures & Assets',
+};
+
+export const INSURANCE_TRIAGE_META: Record<
+  InsuranceTriageRecommendation,
+  { label: string; tone: 'emerald' | 'amber' | 'crimson' }
+> = {
+  fast_track_eligible: { label: 'Fast-Track Eligible', tone: 'emerald' },
+  adjuster_review: { label: 'Adjuster Review', tone: 'amber' },
+  siu_fraud_hold: { label: 'SIU Fraud Hold', tone: 'crimson' },
+};
+
+export function computeInsurancePortfolioStats(claims: InsuranceClaimCase[]) {
+  const totalClaimed = claims.reduce((sum, c) => sum + c.claimedAmount, 0);
+  const fraudHoldExposure = claims
+    .filter(
+      (c) =>
+        c.claimStage === 'siu_fraud_hold' ||
+        c.claimStage === 'rejected' ||
+        c.verificationSignals?.triageRecommendation === 'siu_fraud_hold',
+    )
+    .reduce((sum, c) => sum + c.claimedAmount, 0);
+  const verifiedFastTrack = claims
+    .filter(
+      (c) =>
+        c.claimStage === 'approved_for_payout' ||
+        c.claimStage === 'forensics_verified' ||
+        c.verificationSignals?.triageRecommendation === 'fast_track_eligible',
+    )
+    .reduce((sum, c) => sum + (c.adjusterDecision?.approvedPayout ?? c.recommendedPayout), 0);
+  const siuCount = claims.filter(
+    (c) =>
+      c.claimStage === 'siu_fraud_hold' ||
+      c.verificationSignals?.triageRecommendation === 'siu_fraud_hold',
+  ).length;
+  return {
+    totalClaimed,
+    fraudHoldExposure,
+    verifiedFastTrack,
+    siuCount,
+    totalClaims: claims.length,
+  };
+}
+
+

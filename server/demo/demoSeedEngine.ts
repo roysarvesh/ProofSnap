@@ -4,6 +4,7 @@ import jpeg from 'jpeg-js';
 import type {
   AgentEvent,
   AgentRun,
+  AnnexureLink,
   AuditChainVerification,
   AuditLog,
   Comment,
@@ -12,8 +13,10 @@ import type {
   Inspection,
   InspectionImage,
   InspectionReport,
+  InsuranceClaimCase,
   Property,
   Room,
+  SecurityDepositLedger,
   VisualFinding,
 } from '../../src/types/domain';
 import { ROOM_CHECKLIST_TEMPLATES } from '../../src/types/domain';
@@ -29,6 +32,13 @@ import { compareRoomPhotographs } from '../vision/comparisonEngine';
 import { analyzeImageTrust, injectJpegMetadataSegments } from '../trust/imageTrustAnalyzer';
 import { createHashChainedEvent, verifyAuditChain } from '../trust/auditChain';
 import { generateAllTenSampleReports } from '../reports/sampleReportGenerators';
+import {
+  buildSeededDemoAnnexures,
+  buildSeededDemoDeposits,
+  buildWhatsappShareUrl,
+  signAnnexureToken,
+} from '../annexure/annexureStore';
+import { buildSeededDemoInsuranceClaims } from '../insurance/insuranceEngine';
 import { DEMO_ACCOUNTS } from './demoSession';
 
 export const DEMO_DATA_DIR = path.resolve(process.cwd(), 'demo_data');
@@ -49,6 +59,9 @@ export interface DemoStoreState {
   agentRuns: AgentRun[];
   agentEvents: AgentEvent[];
   reports: InspectionReport[];
+  deposits: SecurityDepositLedger[];
+  annexureLinks: AnnexureLink[];
+  insuranceClaims: InsuranceClaimCase[];
   auditLogs: AuditLog[];
   auditVerification: AuditChainVerification;
   expectedResults: Record<string, unknown>;
@@ -1617,6 +1630,22 @@ export async function seedCompleteDemoDataset(): Promise<DemoStoreState> {
     fs.writeFileSync(resolveConfinedPath(DEMO_DATA_DIR, filename), JSON.stringify(data, null, 2), 'utf8');
   };
 
+  const deposits = buildSeededDemoDeposits().map((d) => {
+    const prop = properties.find((p) => p.id === d.propertyId);
+    return { ...d, participantIds: prop?.participantIds || [d.ownerId] };
+  });
+  const annexureLinks = buildSeededDemoAnnexures({
+    properties,
+    deposits,
+    inspections,
+    evidenceRecords,
+  });
+  const insuranceClaims = buildSeededDemoInsuranceClaims({
+    properties,
+    images,
+    demoImagesDir: DEMO_IMAGES_DIR,
+  });
+
   writeJson('users.json', DEMO_ACCOUNTS);
   writeJson('properties.json', properties);
   writeJson('rooms.json', rooms);
@@ -1629,6 +1658,9 @@ export async function seedCompleteDemoDataset(): Promise<DemoStoreState> {
   writeJson('agent_runs.json', agentRuns);
   writeJson('agent_events.json', agentEvents);
   writeJson('reports.json', reports);
+  writeJson('deposits.json', deposits);
+  writeJson('annexure_links.json', annexureLinks);
+  writeJson('insurance_claims.json', insuranceClaims);
   writeJson('audit_chain.json', auditLogs);
   writeJson('expected_results.json', expectedResults);
 
@@ -1645,6 +1677,9 @@ export async function seedCompleteDemoDataset(): Promise<DemoStoreState> {
     agentRuns,
     agentEvents,
     reports,
+    deposits,
+    annexureLinks,
+    insuranceClaims,
     auditLogs,
     auditVerification,
     expectedResults,
@@ -1678,8 +1713,38 @@ export async function ensureDemoDatasetLoaded(): Promise<DemoStoreState> {
   const agentRuns = readJsonFile<AgentRun[]>('agent_runs.json', []);
   const agentEvents = readJsonFile<AgentEvent[]>('agent_events.json', []);
   const reports = readJsonFile<InspectionReport[]>('reports.json', []);
+  let deposits = readJsonFile<SecurityDepositLedger[]>('deposits.json', []);
+  let annexureLinks = readJsonFile<AnnexureLink[]>('annexure_links.json', []);
+  let insuranceClaims = readJsonFile<InsuranceClaimCase[]>('insurance_claims.json', []);
   const auditLogs = readJsonFile<AuditLog[]>('audit_chain.json', []);
   const expectedResults = readJsonFile<Record<string, unknown>>('expected_results.json', {});
+
+  // Auto-backfill deposits, annexure links & insurance claims for existing demo_data/ directories
+  let needsPersist = false;
+  if (deposits.length === 0 && properties.length > 0) {
+    deposits = buildSeededDemoDeposits().map((d) => {
+      const prop = properties.find((p) => p.id === d.propertyId);
+      return { ...d, participantIds: prop?.participantIds || [d.ownerId] };
+    });
+    needsPersist = true;
+  }
+  if (annexureLinks.length === 0 && properties.length > 0) {
+    annexureLinks = buildSeededDemoAnnexures({
+      properties,
+      deposits,
+      inspections,
+      evidenceRecords,
+    });
+    needsPersist = true;
+  }
+  if (insuranceClaims.length === 0 && properties.length > 0) {
+    insuranceClaims = buildSeededDemoInsuranceClaims({
+      properties,
+      images,
+      demoImagesDir: DEMO_IMAGES_DIR,
+    });
+    needsPersist = true;
+  }
 
   // Re-sign image/heatmap/report URLs with the active runtime signing secret
   for (const prop of properties) {
@@ -1710,6 +1775,44 @@ export async function ensureDemoDatasetLoaded(): Promise<DemoStoreState> {
       // leave as-is
     }
   }
+  for (const link of annexureLinks) {
+    if (link.status === 'revoked') continue;
+    const token = signAnnexureToken(link.id, link.propertyId, link.expiresAt);
+    link.token = token;
+    link.portalPath = `/?annexure=${encodeURIComponent(token)}`;
+    const prop = properties.find((p) => p.id === link.propertyId);
+    const dep = link.depositId
+      ? deposits.find((d) => d.id === link.depositId)
+      : deposits.find((d) => d.propertyId === link.propertyId);
+    link.whatsappShareUrl = buildWhatsappShareUrl({
+      propertyName: prop?.name || link.propertyId,
+      leaseReference: link.leaseReference,
+      partnerName: link.partnerName,
+      portalUrl: link.portalPath,
+      demandedAmount: dep?.demandedAmount,
+      paidAmount: dep?.paidAmount,
+      currency: dep?.currency,
+    });
+  }
+  const imgById = new Map(images.map((im) => [im.id, im]));
+  for (const clm of insuranceClaims) {
+    if (clm.prePolicyBaselineImageId && imgById.has(clm.prePolicyBaselineImageId)) {
+      clm.prePolicyBaselineUrl = imgById.get(clm.prePolicyBaselineImageId)!.fileUrl;
+    }
+    if (clm.fnolImageId && imgById.has(clm.fnolImageId)) {
+      clm.fnolImageUrl = imgById.get(clm.fnolImageId)!.fileUrl;
+    }
+    if (clm.heatmapUrl) {
+      try {
+        const key = new URL(clm.heatmapUrl, 'http://localhost').searchParams.get('key');
+        if (key) {
+          clm.heatmapUrl = createSignedFileUrl('demo_image', key, 3600 * 24 * 30).url;
+        }
+      } catch {
+        // leave as-is
+      }
+    }
+  }
 
   cachedDemoState = {
     users: DEMO_ACCOUNTS,
@@ -1724,10 +1827,16 @@ export async function ensureDemoDatasetLoaded(): Promise<DemoStoreState> {
     agentRuns,
     agentEvents,
     reports,
+    deposits,
+    annexureLinks,
+    insuranceClaims,
     auditLogs,
     auditVerification: verifyAuditChain(auditLogs),
     expectedResults,
   };
+  if (needsPersist) {
+    persistDemoStore(cachedDemoState);
+  }
   return cachedDemoState;
 }
 
@@ -1748,6 +1857,9 @@ export function persistDemoStore(state: DemoStoreState): void {
   writeJson('agent_runs.json', state.agentRuns);
   writeJson('agent_events.json', state.agentEvents);
   writeJson('reports.json', state.reports);
+  writeJson('deposits.json', state.deposits);
+  writeJson('annexure_links.json', state.annexureLinks);
+  writeJson('insurance_claims.json', state.insuranceClaims);
   writeJson('audit_chain.json', state.auditLogs);
 }
 
@@ -1776,6 +1888,9 @@ export function filterDemoWorkspaceForUser(state: DemoStoreState, uid: string) {
     agentRuns: state.agentRuns.filter((r) => propIds.has(r.propertyId)),
     agentEvents: state.agentEvents.filter((e) => propIds.has(e.propertyId)),
     reports: state.reports.filter((r) => propIds.has(r.propertyId)),
+    deposits: state.deposits.filter((d) => propIds.has(d.propertyId)),
+    annexureLinks: state.annexureLinks.filter((a) => propIds.has(a.propertyId)),
+    insuranceClaims: state.insuranceClaims.filter((c) => propIds.has(c.propertyId)),
     auditLogs: state.auditLogs.filter((a) => propIds.has(a.propertyId)),
     auditVerification: state.auditVerification,
     invitedProperties: [] as Property[],

@@ -1,19 +1,27 @@
 import { auth } from './firebase';
 import type {
   AgentRun,
+  AnnexureLink,
   AuditChainVerification,
   AuditLog,
   CaptureMethod,
   Comment,
   DemoAccountInfo,
+  DepositCustodyType,
+  DepositDeductionCategory,
   DiffRegion,
   Dispute,
   ImageTrustAssessment,
   Inspection,
   InspectionImage,
   InspectionReport,
+  InsuranceAdjusterDecisionType,
+  InsuranceClaimCase,
+  InsurancePerilType,
   Property,
+  PublicAnnexurePayload,
   Room,
+  SecurityDepositLedger,
   VisualFinding,
 } from '../types/domain';
 import type { OrchestrationResponse } from '../../server/orchestration/types';
@@ -595,4 +603,321 @@ export async function generateInspectionPdf(params: {
   return data;
 }
 
+// ------------------------------------------------------------------
+// Security Deposit Ledger APIs (Demo Sandbox)
+// ------------------------------------------------------------------
+export async function createDemoDepositDemand(params: {
+  propertyId: string;
+  leaseReference: string;
+  currency: 'INR' | 'USD' | 'GBP';
+  monthlyRent: number;
+  demandedAmount: number;
+  custodyType: DepositCustodyType;
+  dueDate?: string;
+  tenantName?: string;
+  notes?: string;
+}): Promise<SecurityDepositLedger> {
+  const headers = await getAuthHeaders();
+  const res = await fetch('/api/demo/deposits', {
+    method: 'POST',
+    headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify(params),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Unable to issue deposit demand.');
+  return data;
+}
+
+export async function recordDemoDepositPayment(
+  depositId: string,
+  params: { paidAmount: number; paymentMethod: string; paymentReference: string },
+): Promise<SecurityDepositLedger> {
+  const headers = await getAuthHeaders();
+  const res = await fetch(`/api/demo/deposits/${encodeURIComponent(depositId)}/pay`, {
+    method: 'POST',
+    headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify(params),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Unable to record deposit payment.');
+  return data;
+}
+
+export async function verifyDemoDepositPayment(depositId: string): Promise<SecurityDepositLedger> {
+  const headers = await getAuthHeaders();
+  const res = await fetch(`/api/demo/deposits/${encodeURIComponent(depositId)}/verify-payment`, {
+    method: 'POST',
+    headers,
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Unable to verify deposit receipt.');
+  return data;
+}
+
+export async function addDemoDepositDeduction(
+  depositId: string,
+  params: {
+    description: string;
+    category: DepositDeductionCategory;
+    amount: number;
+    linkedFindingId?: string;
+    evidenceNote?: string;
+  },
+): Promise<SecurityDepositLedger> {
+  const headers = await getAuthHeaders();
+  const res = await fetch(`/api/demo/deposits/${encodeURIComponent(depositId)}/deductions`, {
+    method: 'POST',
+    headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify(params),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Unable to add deduction line item.');
+  return data;
+}
+
+export async function reviewDemoDepositDeduction(
+  depositId: string,
+  deductionId: string,
+  params: { status: 'accepted' | 'disputed' | 'waived'; note?: string },
+): Promise<SecurityDepositLedger> {
+  const headers = await getAuthHeaders();
+  const res = await fetch(
+    `/api/demo/deposits/${encodeURIComponent(depositId)}/deductions/${encodeURIComponent(deductionId)}/review`,
+    {
+      method: 'POST',
+      headers: { ...headers, 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+    },
+  );
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Unable to review deduction.');
+  return data;
+}
+
+export async function recordDemoDepositRefund(
+  depositId: string,
+  params: { returnedAmount: number; refundMethod: string; refundReference: string; notes?: string },
+): Promise<SecurityDepositLedger> {
+  const headers = await getAuthHeaders();
+  const res = await fetch(`/api/demo/deposits/${encodeURIComponent(depositId)}/refund`, {
+    method: 'POST',
+    headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify(params),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Unable to record deposit refund.');
+  return data;
+}
+
+export async function acknowledgeDemoDepositRefund(depositId: string): Promise<SecurityDepositLedger> {
+  const headers = await getAuthHeaders();
+  const res = await fetch(`/api/demo/deposits/${encodeURIComponent(depositId)}/acknowledge-refund`, {
+    method: 'POST',
+    headers,
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Unable to acknowledge deposit refund.');
+  return data;
+}
+
+// ------------------------------------------------------------------
+// Wedge B: Embedded Verification Annexure API & WhatsApp Links
+// ------------------------------------------------------------------
+export async function createAnnexureLink(params: {
+  propertyId: string;
+  depositId?: string;
+  inspectionId?: string;
+  leaseReference: string;
+  partnerName: string;
+  partnerWebhookUrl?: string;
+  title: string;
+  recipientLabel: string;
+  channel: AnnexureLink['channel'];
+  scope: AnnexureLink['scope'];
+  ttlDays: number;
+}): Promise<AnnexureLink> {
+  const headers = await getAuthHeaders();
+  const res = await fetch('/api/v1/annexures/create', {
+    method: 'POST',
+    headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify(params),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Unable to create verification annexure link.');
+  return data;
+}
+
+export async function revokeAnnexureLink(annexureId: string): Promise<AnnexureLink> {
+  const headers = await getAuthHeaders();
+  const res = await fetch(`/api/v1/annexures/${encodeURIComponent(annexureId)}/revoke`, {
+    method: 'POST',
+    headers,
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Unable to revoke annexure link.');
+  return data;
+}
+
+export async function fetchPublicAnnexure(token: string): Promise<PublicAnnexurePayload> {
+  const res = await fetch(`/api/v1/annexures/verify/${encodeURIComponent(token)}`);
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Unable to verify annexure link.');
+  return data;
+}
+
+export async function acknowledgePublicAnnexure(
+  token: string,
+  params: { name: string; role: 'tenant' | 'landlord' | 'partner'; note?: string },
+): Promise<PublicAnnexurePayload> {
+  const res = await fetch(`/api/v1/annexures/${encodeURIComponent(token)}/acknowledge`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(params),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Unable to record acknowledgement.');
+  return data;
+}
+
+export async function fetchWebhookPreview(
+  event:
+    | 'deposit.demanded'
+    | 'deposit.paid'
+    | 'annexure.acknowledged'
+    | 'inspection.finalized'
+    | 'deposit.settled',
+  depositId?: string,
+): Promise<{ headers: Record<string, string>; body: Record<string, unknown> }> {
+  const headers = await getAuthHeaders();
+  const q = new URLSearchParams({ event });
+  if (depositId) q.set('depositId', depositId);
+  const res = await fetch(`/api/v1/webhooks/preview?${q.toString()}`, { headers });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Unable to load webhook preview.');
+  return data;
+}
+
+// ------------------------------------------------------------------
+// Wedge D: Home Insurance Pre-Policy & FNOL Claim Verification APIs
+// ------------------------------------------------------------------
+export async function fetchInsuranceClaims(): Promise<InsuranceClaimCase[]> {
+  const headers = await getAuthHeaders();
+  const res = await fetch('/api/v1/insurance/claims', { headers });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Unable to load insurance claims.');
+  return data;
+}
+
+export async function createInsuranceClaim(params: {
+  propertyId: string;
+  policyNumber: string;
+  insurerName: string;
+  policyholderName?: string;
+  perilType: InsurancePerilType;
+  currency: 'INR' | 'USD' | 'GBP';
+  coverageLimit: number;
+  deductibleAmount: number;
+  claimedAmount: number;
+  incidentDate?: string;
+  roomId?: string;
+  roomLabel?: string;
+  prePolicyBaselineImageId?: string;
+  fnolImageId?: string;
+  notes?: string;
+}): Promise<InsuranceClaimCase> {
+  const headers = await getAuthHeaders();
+  const res = await fetch('/api/v1/insurance/claims', {
+    method: 'POST',
+    headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify(params),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Unable to create insurance claim.');
+  return data;
+}
+
+export async function reverifyInsuranceClaim(
+  claimId: string,
+  params?: { baselineImageId?: string; fnolImageId?: string },
+): Promise<InsuranceClaimCase> {
+  const headers = await getAuthHeaders();
+  const res = await fetch(`/api/v1/insurance/claims/${encodeURIComponent(claimId)}/verify`, {
+    method: 'POST',
+    headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify(params || {}),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Forensic verification failed.');
+  return data;
+}
+
+export async function uploadClaimFnolPhoto(
+  claimId: string,
+  file: File,
+  captureMethod: CaptureMethod,
+): Promise<{ claim: InsuranceClaimCase; image: InspectionImage }> {
+  const headers = await getAuthHeaders();
+  const form = new FormData();
+  form.append('file', file);
+  form.append('captureMethod', captureMethod);
+  const res = await fetch(`/api/v1/insurance/claims/${encodeURIComponent(claimId)}/upload-fnol`, {
+    method: 'POST',
+    headers,
+    body: form,
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Unable to upload FNOL photograph.');
+  return data;
+}
+
+export async function recordInsuranceClaimDecision(
+  claimId: string,
+  params: {
+    decision: InsuranceAdjusterDecisionType;
+    approvedPayout: number;
+    rationale: string;
+  },
+): Promise<InsuranceClaimCase> {
+  const headers = await getAuthHeaders();
+  const res = await fetch(`/api/v1/insurance/claims/${encodeURIComponent(claimId)}/decision`, {
+    method: 'POST',
+    headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify(params),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Unable to record adjuster decision.');
+  return data;
+}
+
+export async function generateInsuranceClaimPdf(claimId: string): Promise<{
+  reportId: string;
+  filename: string;
+  pdfSha256: string;
+  downloadUrl: string;
+  expiresAt: string;
+}> {
+  const headers = await getAuthHeaders();
+  const res = await fetch(`/api/v1/insurance/claims/${encodeURIComponent(claimId)}/report`, {
+    method: 'POST',
+    headers,
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Unable to generate carrier verification dossier.');
+  return data;
+}
+
+export async function fetchInsuranceWebhookPreview(
+  event: 'claim.siu_hold' | 'claim.fast_track' | 'claim.decided',
+  claimId?: string,
+): Promise<{ headers: Record<string, string>; body: Record<string, unknown> }> {
+  const headers = await getAuthHeaders();
+  const q = new URLSearchParams({ event });
+  if (claimId) q.set('claimId', claimId);
+  const res = await fetch(`/api/v1/insurance/webhook-preview?${q.toString()}`, { headers });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Unable to load carrier webhook preview.');
+  return data;
+}
+
 export type { AgentRun };
+

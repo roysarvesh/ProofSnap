@@ -15,18 +15,25 @@ import { db, handleFirestoreError, OperationType } from './firebase';
 import type {
   AgentEvent,
   AgentRun,
+  AnnexureLink,
   AuditLog,
   Comment,
+  DepositCustodyType,
+  DepositDeductionCategory,
+  DepositDeductionItem,
   Dispute,
   EvidenceRecord,
   Inspection,
   InspectionImage,
   InspectionReport,
   InspectionType,
+  InsuranceClaimCase,
+  InsurancePerilType,
   Property,
   PropertyType,
   Room,
   RoomType,
+  SecurityDepositLedger,
   UserProfile,
   UserRole,
   VisualFinding,
@@ -120,6 +127,9 @@ export interface WorkspaceData {
   comments: Comment[];
   disputes: Dispute[];
   reports: InspectionReport[];
+  deposits: SecurityDepositLedger[];
+  annexureLinks: AnnexureLink[];
+  insuranceClaims: InsuranceClaimCase[];
   auditLogs: AuditLog[];
   invitedProperties: Property[];
 }
@@ -168,6 +178,9 @@ export async function loadWorkspaceData(uid: string, email: string): Promise<Wor
     comments,
     disputes,
     reports,
+    deposits,
+    annexureLinks,
+    insuranceClaims,
     auditLogs,
     invitedProperties,
   ] = await Promise.all([
@@ -182,6 +195,9 @@ export async function loadWorkspaceData(uid: string, email: string): Promise<Wor
     fetchScoped<Comment>('comments', 150),
     fetchScoped<Dispute>('disputes', 100),
     fetchScoped<InspectionReport>('reports', 80),
+    fetchScoped<SecurityDepositLedger>('security_deposits', 60),
+    fetchScoped<AnnexureLink>('annexure_links', 80),
+    fetchScoped<InsuranceClaimCase>('insurance_claims', 60),
     fetchScoped<AuditLog>('audit_logs', 150),
     fetchInvitedProperties(),
   ]);
@@ -198,6 +214,9 @@ export async function loadWorkspaceData(uid: string, email: string): Promise<Wor
     comments,
     disputes,
     reports,
+    deposits,
+    annexureLinks,
+    insuranceClaims,
     auditLogs,
     invitedProperties,
   };
@@ -1094,3 +1113,170 @@ export async function createDemoWorkspaceForUser(uid: string, displayName: strin
   await batch.commit();
   return propId;
 }
+
+// ------------------------------------------------------------------
+// Production Security Deposit Ledger CRUD (Firestore)
+// ------------------------------------------------------------------
+export async function createSecurityDepositFirestore(params: {
+  property: Property;
+  actorUid: string;
+  actorName: string;
+  leaseReference: string;
+  currency: 'INR' | 'USD' | 'GBP';
+  monthlyRent: number;
+  demandedAmount: number;
+  custodyType: DepositCustodyType;
+  dueDate?: string;
+  tenantName?: string;
+  notes?: string;
+}): Promise<SecurityDepositLedger> {
+  const id = makeId('dep');
+  const nowIso = new Date().toISOString();
+  const payload = stripUndefined({
+    id,
+    propertyId: params.property.id,
+    ownerId: params.property.ownerId,
+    participantIds: params.property.participantIds,
+    landlordName: (params.property.landlordName || params.actorName || 'Landlord').slice(0, 120),
+    tenantId: params.property.tenantIds[0],
+    tenantName: params.tenantName?.trim().slice(0, 120) || params.property.tenantName,
+    leaseReference: params.leaseReference.trim().slice(0, 80),
+    currency: params.currency,
+    monthlyRent: Math.max(0, Number(params.monthlyRent) || 0),
+    demandedAmount: Math.max(0, Number(params.demandedAmount) || 0),
+    custodyType: params.custodyType,
+    status: 'demand_issued' as const,
+    demandedAt: nowIso,
+    dueDate: params.dueDate || undefined,
+    paidAmount: 0,
+    deductions: [] as DepositDeductionItem[],
+    returnedAmount: 0,
+    notes: params.notes?.trim().slice(0, 1200) || undefined,
+    isDemo: false,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+  try {
+    await setDoc(doc(db, 'security_deposits', id), payload);
+    await appendAuditLog({
+      property: params.property,
+      actorUid: params.actorUid,
+      action: 'DEPOSIT_DEMAND_ISSUED',
+      entityType: 'security_deposit',
+      entityId: id,
+      summary: `Issued ${params.currency} ${params.demandedAmount} deposit demand (${params.leaseReference}).`,
+    });
+    return payload as unknown as SecurityDepositLedger;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `security_deposits/${id}`);
+  }
+}
+
+export async function updateSecurityDepositFirestore(
+  depositId: string,
+  updates: Record<string, unknown>,
+): Promise<void> {
+  try {
+    await updateDoc(doc(db, 'security_deposits', depositId), {
+      ...stripUndefined(updates),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `security_deposits/${depositId}`);
+  }
+}
+
+// ------------------------------------------------------------------
+// Production Home Insurance Pre-Policy & FNOL Claims (Firestore)
+// ------------------------------------------------------------------
+export async function createInsuranceClaimFirestore(params: {
+  property: Property;
+  actorUid: string;
+  actorName: string;
+  policyNumber: string;
+  insurerName: string;
+  policyholderName?: string;
+  perilType: InsurancePerilType;
+  currency: 'INR' | 'USD' | 'GBP';
+  coverageLimit: number;
+  deductibleAmount: number;
+  claimedAmount: number;
+  roomId?: string;
+  roomLabel?: string;
+  prePolicyBaselineImageId?: string;
+  prePolicyBaselineUrl?: string;
+  fnolImageId?: string;
+  fnolImageUrl?: string;
+  notes?: string;
+}): Promise<InsuranceClaimCase> {
+  const id = makeId('clm');
+  const nowIso = new Date().toISOString();
+  const netEligible = Math.max(
+    0,
+    Math.min(params.claimedAmount, params.coverageLimit) - params.deductibleAmount,
+  );
+  const payload = stripUndefined({
+    id,
+    propertyId: params.property.id,
+    ownerId: params.property.ownerId,
+    participantIds: params.property.participantIds,
+    policyNumber: params.policyNumber.trim().slice(0, 80),
+    insurerName: params.insurerName.trim().slice(0, 120),
+    policyholderName: (
+      params.policyholderName?.trim() ||
+      params.property.landlordName ||
+      params.actorName ||
+      'Policyholder'
+    ).slice(0, 120),
+    perilType: params.perilType,
+    claimStage: params.fnolImageId ? ('fnol_submitted' as const) : ('pre_policy_baseline' as const),
+    currency: params.currency,
+    coverageLimit: Math.max(0, Number(params.coverageLimit) || 0),
+    deductibleAmount: Math.max(0, Number(params.deductibleAmount) || 0),
+    claimedAmount: Math.max(0, Number(params.claimedAmount) || 0),
+    recommendedPayout: params.fnolImageId ? netEligible : 0,
+    incidentDate: nowIso,
+    reportedAt: nowIso,
+    roomId: params.roomId || undefined,
+    roomLabel: params.roomLabel?.trim().slice(0, 120) || undefined,
+    prePolicyBaselineImageId: params.prePolicyBaselineImageId || undefined,
+    prePolicyBaselineUrl: params.prePolicyBaselineUrl || undefined,
+    fnolImageId: params.fnolImageId || undefined,
+    fnolImageUrl: params.fnolImageUrl || undefined,
+    notes: params.notes?.trim().slice(0, 1200) || undefined,
+    isDemo: false,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+  try {
+    await setDoc(doc(db, 'insurance_claims', id), payload);
+    await appendAuditLog({
+      property: params.property,
+      actorUid: params.actorUid,
+      action: 'INSURANCE_CLAIM_CREATED',
+      entityType: 'insurance_claim',
+      entityId: id,
+      summary: `Opened FNOL claim ${id} (${params.policyNumber}) for ${params.currency} ${params.claimedAmount}.`,
+    });
+    return payload as unknown as InsuranceClaimCase;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `insurance_claims/${id}`);
+  }
+}
+
+export async function updateInsuranceClaimFirestore(
+  claimId: string,
+  updates: Record<string, unknown>,
+): Promise<void> {
+  try {
+    await updateDoc(doc(db, 'insurance_claims', claimId), {
+      ...stripUndefined(updates),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `insurance_claims/${claimId}`);
+  }
+}
+
+export type { DepositDeductionCategory };
+

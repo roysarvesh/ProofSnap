@@ -3,5 +3,10 @@
 node_modules/
 dist/
 data/
+storage/
+demo_data/
+coverage/
 .env
+.env.*
+!.env.example
 firebase-applet-config.json

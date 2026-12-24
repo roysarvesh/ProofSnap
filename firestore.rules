@@ -356,6 +356,106 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidSecurityDeposit(data, depositId) {
+      return data.keys().hasAll(['id', 'propertyId', 'ownerId', 'participantIds', 'landlordName', 'leaseReference', 'currency', 'monthlyRent', 'demandedAmount', 'custodyType', 'status', 'demandedAt', 'paidAmount', 'deductions', 'returnedAmount', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'propertyId', 'ownerId', 'participantIds', 'landlordName', 'tenantId', 'tenantName', 'leaseReference', 'currency', 'monthlyRent', 'demandedAmount', 'custodyType', 'status', 'demandedAt', 'dueDate', 'paidAmount', 'paymentMethod', 'paymentReference', 'paidAt', 'paymentVerifiedByLandlord', 'paymentVerifiedAt', 'deductions', 'returnedAmount', 'refundMethod', 'refundReference', 'returnedAt', 'refundAcknowledgedByTenant', 'refundAcknowledgedAt', 'notes', 'isDemo', 'createdAt', 'updatedAt'])
+        && data.id == depositId
+        && isValidId(data.id)
+        && isValidId(data.propertyId)
+        && isValidId(data.ownerId)
+        && isBoundedStringList(data.participantIds, 22)
+        && isNonEmptyString(data.landlordName, 120)
+        && isOptionalString(data, 'tenantId', 128)
+        && isOptionalString(data, 'tenantName', 120)
+        && isNonEmptyString(data.leaseReference, 80)
+        && data.currency in ['INR', 'USD', 'GBP']
+        && data.monthlyRent is number && data.monthlyRent >= 0
+        && data.demandedAmount is number && data.demandedAmount >= 0
+        && data.custodyType in ['landlord_direct', 'escrow_locker', 'surety_bond']
+        && data.status in ['demand_issued', 'payment_submitted', 'held', 'settlement_pending', 'partially_returned', 'returned']
+        && isNonEmptyString(data.demandedAt, 64)
+        && isOptionalString(data, 'dueDate', 64)
+        && data.paidAmount is number && data.paidAmount >= 0
+        && isOptionalString(data, 'paymentMethod', 60)
+        && isOptionalString(data, 'paymentReference', 120)
+        && isOptionalString(data, 'paidAt', 64)
+        && (!('paymentVerifiedByLandlord' in data) || data.paymentVerifiedByLandlord is bool)
+        && isOptionalString(data, 'paymentVerifiedAt', 64)
+        && (data.deductions is list && data.deductions.size() <= 40 && (data.deductions.size() == 0 || data.deductions[0] is map))
+        && data.returnedAmount is number && data.returnedAmount >= 0
+        && isOptionalString(data, 'refundMethod', 60)
+        && isOptionalString(data, 'refundReference', 120)
+        && isOptionalString(data, 'returnedAt', 64)
+        && (!('refundAcknowledgedByTenant' in data) || data.refundAcknowledgedByTenant is bool)
+        && isOptionalString(data, 'refundAcknowledgedAt', 64)
+        && isOptionalString(data, 'notes', 1200)
+        && (!('isDemo' in data) || data.isDemo is bool)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAnnexureLink(data, annexureId) {
+      return data.keys().hasAll(['id', 'propertyId', 'ownerId', 'participantIds', 'leaseReference', 'partnerName', 'title', 'recipientLabel', 'channel', 'status', 'scope', 'expiresAt', 'createdBy', 'portalPath', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'propertyId', 'ownerId', 'participantIds', 'depositId', 'inspectionId', 'leaseReference', 'partnerName', 'title', 'recipientLabel', 'channel', 'status', 'scope', 'expiresAt', 'createdBy', 'portalPath', 'createdAt', 'updatedAt'])
+        && data.id == annexureId
+        && isValidId(data.id)
+        && isValidId(data.propertyId)
+        && isValidId(data.ownerId)
+        && isBoundedStringList(data.participantIds, 22)
+        && isOptionalString(data, 'depositId', 128)
+        && isOptionalString(data, 'inspectionId', 128)
+        && isNonEmptyString(data.leaseReference, 80)
+        && isNonEmptyString(data.partnerName, 120)
+        && isNonEmptyString(data.title, 180)
+        && isNonEmptyString(data.recipientLabel, 120)
+        && data.channel in ['whatsapp', 'sms', 'email', 'api_embed']
+        && data.status in ['active', 'acknowledged', 'expired', 'revoked']
+        && data.scope in ['full_annexure', 'deposit_only', 'move_in_only']
+        && isNonEmptyString(data.expiresAt, 64)
+        && data.createdBy == request.auth.uid
+        && isNonEmptyString(data.portalPath, 1024)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidInsuranceClaim(data, claimId) {
+      return data.keys().hasAll(['id', 'propertyId', 'ownerId', 'participantIds', 'policyNumber', 'insurerName', 'policyholderName', 'perilType', 'claimStage', 'currency', 'coverageLimit', 'deductibleAmount', 'claimedAmount', 'recommendedPayout', 'incidentDate', 'reportedAt', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'propertyId', 'ownerId', 'participantIds', 'policyNumber', 'insurerName', 'policyholderName', 'perilType', 'claimStage', 'currency', 'coverageLimit', 'deductibleAmount', 'claimedAmount', 'recommendedPayout', 'incidentDate', 'reportedAt', 'roomId', 'roomLabel', 'prePolicyBaselineImageId', 'prePolicyBaselineUrl', 'prePolicyVerifiedAt', 'fnolImageId', 'fnolImageUrl', 'fnolSubmittedAt', 'heatmapUrl', 'linkedInspectionId', 'verificationSignals', 'adjusterDecision', 'notes', 'isDemo', 'createdAt', 'updatedAt'])
+        && data.id == claimId
+        && isValidId(data.id)
+        && isValidId(data.propertyId)
+        && isValidId(data.ownerId)
+        && isBoundedStringList(data.participantIds, 22)
+        && isNonEmptyString(data.policyNumber, 80)
+        && isNonEmptyString(data.insurerName, 120)
+        && isNonEmptyString(data.policyholderName, 120)
+        && data.perilType in ['water_damage', 'structural_crack', 'glass_breakage', 'fire_smoke', 'flooring_damage', 'theft_missing_assets']
+        && data.claimStage in ['pre_policy_baseline', 'fnol_submitted', 'forensics_verified', 'adjuster_review', 'siu_fraud_hold', 'approved_for_payout', 'rejected']
+        && data.currency in ['INR', 'USD', 'GBP']
+        && data.coverageLimit is number && data.coverageLimit >= 0
+        && data.deductibleAmount is number && data.deductibleAmount >= 0
+        && data.claimedAmount is number && data.claimedAmount >= 0
+        && data.recommendedPayout is number && data.recommendedPayout >= 0
+        && isNonEmptyString(data.incidentDate, 64)
+        && isNonEmptyString(data.reportedAt, 64)
+        && isOptionalString(data, 'roomId', 128)
+        && isOptionalString(data, 'roomLabel', 120)
+        && isOptionalString(data, 'prePolicyBaselineImageId', 128)
+        && isOptionalString(data, 'prePolicyBaselineUrl', 1024)
+        && isOptionalString(data, 'prePolicyVerifiedAt', 64)
+        && isOptionalString(data, 'fnolImageId', 128)
+        && isOptionalString(data, 'fnolImageUrl', 1024)
+        && isOptionalString(data, 'fnolSubmittedAt', 64)
+        && isOptionalString(data, 'heatmapUrl', 1024)
+        && isOptionalString(data, 'linkedInspectionId', 128)
+        && (!('verificationSignals' in data) || data.verificationSignals is map)
+        && (!('adjusterDecision' in data) || data.adjusterDecision is map)
+        && isOptionalString(data, 'notes', 1200)
+        && (!('isDemo' in data) || data.isDemo is bool)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // ---------------------------------------------------------
     // Admins Collection
     // ---------------------------------------------------------
@@ -817,6 +917,136 @@ service cloud.firestore {
         && isPropertyMember(incoming().propertyId)
         && incoming().ownerId == getProperty(incoming().propertyId).ownerId;
       allow update, delete: if false;
+    }
+
+    // ---------------------------------------------------------
+    // Security Deposits Collection (Tiered Landlord/Tenant Ledger)
+    // ---------------------------------------------------------
+    match /security_deposits/{depositId} {
+      allow get: if isSignedIn() && isValidId(depositId) && (
+        isAdmin()
+        || (propertyExists(existing().propertyId) && isPropertyMember(existing().propertyId))
+      );
+      allow list: if isSignedIn() && (
+        isAdmin()
+        || request.auth.uid in resource.data.participantIds
+      );
+      allow create: if isVerified()
+        && isValidId(depositId)
+        && isValidSecurityDeposit(incoming(), depositId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && propertyExists(incoming().propertyId)
+        && isPropertyOwnerOrManager(incoming().propertyId)
+        && incoming().ownerId == getProperty(incoming().propertyId).ownerId;
+      allow update: if isVerified()
+        && isValidId(depositId)
+        && isValidSecurityDeposit(incoming(), depositId)
+        && incoming().id == existing().id
+        && incoming().propertyId == existing().propertyId
+        && incoming().ownerId == existing().ownerId
+        && incoming().leaseReference == existing().leaseReference
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            propertyExists(existing().propertyId)
+            && isPropertyOwnerOrManager(existing().propertyId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['demandedAmount', 'dueDate', 'custodyType', 'status', 'paidAmount', 'paymentMethod', 'paymentReference', 'paidAt', 'paymentVerifiedByLandlord', 'paymentVerifiedAt', 'deductions', 'returnedAmount', 'refundMethod', 'refundReference', 'returnedAt', 'notes', 'tenantId', 'tenantName', 'participantIds', 'updatedAt'])
+          )
+          || (
+            propertyExists(existing().propertyId)
+            && request.auth.uid in getProperty(existing().propertyId).tenantIds
+            && incoming().diff(existing()).affectedKeys().hasOnly(['paidAmount', 'paymentMethod', 'paymentReference', 'paidAt', 'status', 'deductions', 'refundAcknowledgedByTenant', 'refundAcknowledgedAt', 'notes', 'updatedAt'])
+          )
+        );
+      allow delete: if false;
+    }
+
+    // ---------------------------------------------------------
+    // Annexure Links Collection (Wedge B Embedded Share Metadata)
+    // ---------------------------------------------------------
+    match /annexure_links/{annexureId} {
+      allow get: if isSignedIn() && isValidId(annexureId) && (
+        isAdmin()
+        || (propertyExists(existing().propertyId) && isPropertyMember(existing().propertyId))
+      );
+      allow list: if isSignedIn() && (
+        isAdmin()
+        || request.auth.uid in resource.data.participantIds
+      );
+      allow create: if isVerified()
+        && isValidId(annexureId)
+        && isValidAnnexureLink(incoming(), annexureId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && propertyExists(incoming().propertyId)
+        && isPropertyMember(incoming().propertyId)
+        && incoming().ownerId == getProperty(incoming().propertyId).ownerId;
+      allow update: if isVerified()
+        && isValidId(annexureId)
+        && isValidAnnexureLink(incoming(), annexureId)
+        && incoming().id == existing().id
+        && incoming().propertyId == existing().propertyId
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            propertyExists(existing().propertyId)
+            && isPropertyOwnerOrManager(existing().propertyId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          )
+        );
+      allow delete: if false;
+    }
+
+    // ---------------------------------------------------------
+    // Insurance Claims Collection (Wedge D Pre-Policy & FNOL)
+    // ---------------------------------------------------------
+    match /insurance_claims/{claimId} {
+      allow get: if isSignedIn() && isValidId(claimId) && (
+        isAdmin()
+        || (propertyExists(existing().propertyId) && isPropertyMember(existing().propertyId))
+      );
+      allow list: if isSignedIn() && (
+        isAdmin()
+        || request.auth.uid in resource.data.participantIds
+      );
+      allow create: if isVerified()
+        && isValidId(claimId)
+        && isValidInsuranceClaim(incoming(), claimId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && propertyExists(incoming().propertyId)
+        && isPropertyMember(incoming().propertyId)
+        && incoming().ownerId == getProperty(incoming().propertyId).ownerId;
+      allow update: if isVerified()
+        && isValidId(claimId)
+        && isValidInsuranceClaim(incoming(), claimId)
+        && incoming().id == existing().id
+        && incoming().propertyId == existing().propertyId
+        && incoming().ownerId == existing().ownerId
+        && incoming().policyNumber == existing().policyNumber
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            propertyExists(existing().propertyId)
+            && isPropertyOwnerOrManager(existing().propertyId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['claimStage', 'claimedAmount', 'recommendedPayout', 'prePolicyBaselineImageId', 'prePolicyBaselineUrl', 'prePolicyVerifiedAt', 'fnolImageId', 'fnolImageUrl', 'fnolSubmittedAt', 'heatmapUrl', 'verificationSignals', 'adjusterDecision', 'notes', 'participantIds', 'updatedAt'])
+          )
+          || (
+            propertyExists(existing().propertyId)
+            && request.auth.uid in getProperty(existing().propertyId).tenantIds
+            && incoming().diff(existing()).affectedKeys().hasOnly(['fnolImageId', 'fnolImageUrl', 'fnolSubmittedAt', 'notes', 'updatedAt'])
+          )
+        );
+      allow delete: if false;
     }
 
     // Connectivity probe document (read-only)

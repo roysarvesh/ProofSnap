@@ -55,6 +55,8 @@ import {
   resetDemoDataset,
 } from '../demo/demoSeedEngine';
 import type { CaptureMethod, InspectionImage } from '../../src/types/domain';
+import { registerWedgeBRoutes } from './wedgeBRoutes';
+import { registerWedgeDRoutes } from './wedgeDRoutes';
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -1367,6 +1369,11 @@ export function createApiRouter(): express.Router {
       });
     }
   });
+
+  // Mount Security Deposit Ledger & Wedge B Verification Annexure API routes
+  registerWedgeBRoutes(router);
+  // Mount Wedge D Home Insurance Pre-Policy & FNOL Claim Verification routes
+  registerWedgeDRoutes(router);
 
   return router;
 }

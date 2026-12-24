@@ -1,26 +1,30 @@
-import React from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowUpRight,
   CheckCircle2,
   Download,
   FolderPlus,
   Layers,
+  Search,
   ShieldAlert,
   ShieldCheck,
 } from 'lucide-react';
 import {
   CLASSIFICATION_META,
+  computeInsurancePortfolioStats,
   TRUST_CATEGORY_META,
   type Comment,
   type Dispute,
   type Inspection,
   type InspectionImage,
   type InspectionReport,
+  type InsuranceClaimCase,
   type Property,
+  type SecurityDepositLedger,
   type UserProfile,
   type VisualFinding,
 } from '../types/domain';
-import { formatTimestamp, humanizeLabel, toMillis } from '../utils/format';
+import { formatMoney, formatTimestamp, humanizeLabel, toMillis } from '../utils/format';
 
 interface OverviewPageProps {
   profile: UserProfile;
@@ -32,17 +36,75 @@ interface OverviewPageProps {
   comments: Comment[];
   disputes: Dispute[];
   reports: InspectionReport[];
+  deposits?: SecurityDepositLedger[];
+  insuranceClaims?: InsuranceClaimCase[];
   isDemoSession?: boolean;
   seedingDemo: boolean;
   onLoadDemo: () => void;
   onAcceptInvite: (property: Property) => void;
   onOpenInspection: (inspectionId: string) => void;
   onOpenProperty: (propertyId: string) => void;
+  onOpenDeposits: () => void;
+  onOpenClaims: () => void;
   onOpenTimeline: () => void;
   onOpenTrustAnalyzer: () => void;
   onOpenReports: () => void;
   onCreatePropertyNav: () => void;
 }
+
+/** Smoothly animates integer dashboard KPI counters when filters change. */
+function useAnimatedCount(target: number): number {
+  const [display, setDisplay] = useState(target);
+  const currentRef = useRef(target);
+
+  useEffect(() => {
+    if (
+      typeof window !== 'undefined' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    ) {
+      currentRef.current = target;
+      setDisplay(target);
+      return;
+    }
+
+    const startVal = currentRef.current;
+    const delta = target - startVal;
+    if (delta === 0) return;
+
+    const duration = 260;
+    const startTime = performance.now();
+    let frameId = 0;
+
+    const tick = (now: number) => {
+      const progress = Math.min(1, (now - startTime) / duration);
+      const eased = 1 - Math.pow(1 - progress, 3);
+      const next = Math.round(startVal + delta * eased);
+      currentRef.current = next;
+      setDisplay(next);
+      if (progress < 1) {
+        frameId = window.requestAnimationFrame(tick);
+      }
+    };
+
+    frameId = window.requestAnimationFrame(tick);
+    return () => window.cancelAnimationFrame(frameId);
+  }, [target]);
+
+  return display;
+}
+
+const AnimatedKpiValue: React.FC<{ value: number; alert?: boolean }> = ({ value, alert }) => {
+  const animated = useAnimatedCount(value);
+  return (
+    <p
+      className={`mt-2 text-3xl font-semibold font-mono tabular-nums ${
+        alert ? 'text-[#B42318]' : 'text-[#0E0E11]'
+      }`}
+    >
+      {animated}
+    </p>
+  );
+};
 
 export const OverviewPage: React.FC<OverviewPageProps> = ({
   profile,
@@ -54,47 +116,175 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
   comments,
   disputes,
   reports,
+  deposits = [],
+  insuranceClaims = [],
   isDemoSession = false,
   seedingDemo,
   onLoadDemo,
   onAcceptInvite,
   onOpenInspection,
   onOpenProperty,
+  onOpenDeposits,
+  onOpenClaims,
   onOpenTimeline,
   onOpenTrustAnalyzer,
   onOpenReports,
   onCreatePropertyNav,
 }) => {
   const isTenant = profile.role === 'tenant';
-  const propById = new Map(properties.map((p) => [p.id, p]));
-  const activeInspections = inspections.filter((i) => i.status !== 'finalized');
-  const completedInspections = inspections.filter((i) => i.status === 'finalized');
-  const pendingReviews = findings.filter((f) => f.reviewStatus === 'pending');
-  const openDisputes = disputes.filter((d) => d.status !== 'resolved');
-  const newDamageFindings = findings.filter((f) => f.classification === 'NEW_DAMAGE');
-  const flaggedTrustImages = images.filter(
+
+  // Dynamic interactive dashboard filters
+  const [selectedPropertyScope, setSelectedPropertyScope] = useState<string>('all');
+  const [analyticsLens, setAnalyticsLens] = useState<'evidence' | 'deposits' | 'claims'>('evidence');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'finalized' | 'disputed'>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+
+  const propById = useMemo(() => new Map(properties.map((p) => [p.id, p])), [properties]);
+
+  // Dynamically scoped datasets based on selectedPropertyScope
+  const scopedInspections = useMemo(
+    () =>
+      selectedPropertyScope === 'all'
+        ? inspections
+        : inspections.filter((i) => i.propertyId === selectedPropertyScope),
+    [inspections, selectedPropertyScope],
+  );
+
+  const scopedImages = useMemo(
+    () =>
+      selectedPropertyScope === 'all'
+        ? images
+        : images.filter((im) => im.propertyId === selectedPropertyScope),
+    [images, selectedPropertyScope],
+  );
+
+  const scopedFindings = useMemo(
+    () =>
+      selectedPropertyScope === 'all'
+        ? findings
+        : findings.filter((f) => f.propertyId === selectedPropertyScope),
+    [findings, selectedPropertyScope],
+  );
+
+  const scopedDisputes = useMemo(
+    () =>
+      selectedPropertyScope === 'all'
+        ? disputes
+        : disputes.filter((d) => d.propertyId === selectedPropertyScope),
+    [disputes, selectedPropertyScope],
+  );
+
+  const scopedDeposits = useMemo(
+    () =>
+      selectedPropertyScope === 'all'
+        ? deposits
+        : deposits.filter((d) => d.propertyId === selectedPropertyScope),
+    [deposits, selectedPropertyScope],
+  );
+
+  const scopedClaims = useMemo(
+    () =>
+      selectedPropertyScope === 'all'
+        ? insuranceClaims
+        : insuranceClaims.filter((c) => c.propertyId === selectedPropertyScope),
+    [insuranceClaims, selectedPropertyScope],
+  );
+
+  const activeInspections = scopedInspections.filter((i) => i.status !== 'finalized');
+  const completedInspections = scopedInspections.filter((i) => i.status === 'finalized');
+  const pendingReviews = scopedFindings.filter((f) => f.reviewStatus === 'pending');
+  const openDisputes = scopedDisputes.filter((d) => d.status !== 'resolved');
+  const newDamageFindings = scopedFindings.filter((f) => f.classification === 'NEW_DAMAGE');
+  const flaggedTrustImages = scopedImages.filter(
     (im) =>
       im.trustAssessment?.category === 'INDICATORS_DETECTED' ||
       im.trustAssessment?.category === 'MANUAL_REVIEW_REQUIRED',
   );
+  const verifiedImagesCount = Math.max(0, scopedImages.length - flaggedTrustImages.length);
 
-  const recentInspections = [...inspections]
-    .sort((a, b) => toMillis(b.updatedAt) - toMillis(a.updatedAt))
-    .slice(0, 8);
+  const filteredInspections = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return [...scopedInspections]
+      .filter((insp) => {
+        if (statusFilter === 'active' && insp.status === 'finalized') return false;
+        if (statusFilter === 'finalized' && insp.status !== 'finalized') return false;
+        if (statusFilter === 'disputed' && insp.status !== 'disputed') return false;
+        if (!q) return true;
+        const propName = propById.get(insp.propertyId)?.name || '';
+        return (
+          insp.title.toLowerCase().includes(q) ||
+          insp.type.toLowerCase().includes(q) ||
+          propName.toLowerCase().includes(q)
+        );
+      })
+      .sort((a, b) => toMillis(b.updatedAt) - toMillis(a.updatedAt))
+      .slice(0, 10);
+  }, [scopedInspections, statusFilter, searchQuery, propById]);
+
+  const depositTotals = useMemo(
+    () =>
+      scopedDeposits.reduce(
+        (acc, dep) => {
+          acc.demanded += dep.demandedAmount;
+          acc.paid += dep.paidAmount;
+          acc.returned += dep.returnedAmount;
+          return acc;
+        },
+        { demanded: 0, paid: 0, returned: 0 },
+      ),
+    [scopedDeposits],
+  );
+
+  const claimStats = useMemo(() => computeInsurancePortfolioStats(scopedClaims), [scopedClaims]);
+
+  // Dynamic per-property analytics bar data
+  const propertyBreakdown = useMemo(() => {
+    return properties.map((p) => {
+      const pInsps = inspections.filter((i) => i.propertyId === p.id);
+      const pImgs = images.filter((im) => im.propertyId === p.id);
+      const pDeposits = deposits.filter((d) => d.propertyId === p.id);
+      const pClaims = insuranceClaims.filter((c) => c.propertyId === p.id);
+      const paidDep = pDeposits.reduce((s, d) => s + d.paidAmount, 0);
+      const claimedAmt = pClaims.reduce((s, c) => s + c.claimedAmount, 0);
+      const hasAlert =
+        pImgs.some((im) => im.trustAssessment?.category === 'INDICATORS_DETECTED') ||
+        pClaims.some((c) => c.claimStage === 'siu_fraud_hold');
+      return {
+        id: p.id,
+        name: p.name,
+        inspectionCount: pInsps.length,
+        imageCount: pImgs.length,
+        paidDeposit: paidDep,
+        claimedAmount: claimedAmt,
+        hasAlert,
+      };
+    });
+  }, [properties, inspections, images, deposits, insuranceClaims]);
+
+  const maxBreakdownMetric = useMemo(() => {
+    const vals = propertyBreakdown.map((row) =>
+      analyticsLens === 'evidence'
+        ? Math.max(1, row.imageCount)
+        : analyticsLens === 'deposits'
+          ? Math.max(1, row.paidDeposit)
+          : Math.max(1, row.claimedAmount),
+    );
+    return Math.max(1, ...vals);
+  }, [propertyBreakdown, analyticsLens]);
 
   // ------------------------------------------------------------------
   // TENANT TRANSPARENCY DASHBOARD
   // ------------------------------------------------------------------
   if (isTenant) {
     const assignedProp = properties[0] || null;
-    const moveInInspections = inspections.filter((i) => i.type === 'move_in');
-    const moveInPhotos = images.filter((im) =>
+    const moveInInspections = scopedInspections.filter((i) => i.type === 'move_in');
+    const moveInPhotos = scopedImages.filter((im) =>
       moveInInspections.some((mi) => mi.id === im.inspectionId),
     );
     const landlordComments = comments.filter(
       (c) => c.authorRole === 'landlord' || c.authorRole === 'property_manager',
     );
-    const latestFindings = [...findings]
+    const latestFindings = [...scopedFindings]
       .sort((a, b) => toMillis(b.updatedAt) - toMillis(a.updatedAt))
       .slice(0, 5);
 
@@ -102,30 +292,30 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
       <div className="space-y-8">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <p className="text-xs font-mono uppercase tracking-wide text-[#157F56] font-semibold">
+            <p className="text-xs font-mono text-[#9A742E] font-medium">
               Tenant Transparency Dashboard
             </p>
-            <h1 className="mt-1 text-2xl font-semibold text-[#0F1E36] tracking-tight">
+            <h1 className="mt-1 text-3xl font-medium text-[#0E0E11] tracking-tight font-editorial">
               Your Shared Property Evidence Record
             </h1>
-            <p className="mt-1 text-sm text-[#526071] max-w-2xl">
-              Signed in as {profile.displayName} (Tenant). You have transparent access to the exact
-              same finalized move-in photographs, periodic inspections, findings, and PDF reports
-              seen by your landlord and property manager.
+            <p className="mt-1.5 text-sm text-[#43434A] max-w-2xl">
+              Signed in as {profile.displayName} (Tenant). You view the exact same finalized
+              move-in photographs, inspection findings, deposit ledgers, and verifiable PDF reports
+              as your landlord and property manager.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={onOpenTimeline}
-              className="px-3.5 py-2 text-xs font-medium text-white bg-[#0F1E36] hover:bg-[#1B2D4B] rounded-lg cursor-pointer"
+              className="px-4 py-2 text-xs font-medium text-[#F5F3EE] bg-[#0E0E11] hover:bg-[#222229] rounded-[9px] cursor-pointer"
             >
               View Chronological Timeline
             </button>
             <button
               type="button"
               onClick={onOpenReports}
-              className="px-3.5 py-2 text-xs font-medium text-[#0F1E36] bg-white border border-[#DCD8CE] hover:bg-[#F3F1EC] rounded-lg cursor-pointer"
+              className="px-4 py-2 text-xs font-medium text-[#0E0E11] bg-white border border-[#DCD7CC] hover:bg-[#F0EDE5] rounded-[9px] cursor-pointer"
             >
               Download Reports ({reports.length})
             </button>
@@ -134,19 +324,19 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
 
         {/* Incoming Tenant Invitations */}
         {invitedProperties.length > 0 && (
-          <div className="bg-white border border-[#A7F3D0] rounded-xl p-5">
-            <h2 className="text-sm font-semibold text-[#0F1E36]">Shared Property Invitations</h2>
+          <div className="bg-white border border-[#0F7652]/35 rounded-[12px] p-5">
+            <h2 className="text-sm font-semibold text-[#0E0E11]">Shared Property Invitations</h2>
             <div className="mt-3 divide-y divide-[#EFECE6]">
               {invitedProperties.map((prop) => (
                 <div key={prop.id} className="py-3 flex flex-wrap items-center justify-between gap-3">
                   <div>
-                    <p className="text-sm font-medium text-[#0F1E36]">{prop.name}</p>
-                    <p className="text-xs text-[#6B778C]">{prop.address}</p>
+                    <p className="text-sm font-medium text-[#0E0E11]">{prop.name}</p>
+                    <p className="text-xs text-[#686871]">{prop.address}</p>
                   </div>
                   <button
                     type="button"
                     onClick={() => onAcceptInvite(prop)}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-[#157F56] hover:bg-[#0F6B48] rounded-lg cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-[#0F7652] hover:bg-[#0B5D40] rounded-[9px] cursor-pointer"
                   >
                     <CheckCircle2 className="w-3.5 h-3.5" />
                     <span>Accept Shared Access</span>
@@ -157,68 +347,108 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
           </div>
         )}
 
-        {/* Tenant 4-Column KPI Strip */}
+        {/* Tenant 4-Column Dynamic KPI Strip */}
         <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-          <div className="bg-white border border-[#E6E3DC] rounded-xl p-5">
-            <p className="text-xs font-medium text-[#6B778C]">Assigned Property</p>
-            <p className="mt-2 text-lg font-semibold text-[#0F1E36] truncate">
+          <div className="bg-white border border-[#E6E2D8] rounded-[12px] p-5">
+            <p className="text-xs font-medium text-[#686871]">Assigned Property</p>
+            <p className="mt-2 text-lg font-semibold text-[#0E0E11] truncate">
               {assignedProp ? assignedProp.name : 'None assigned'}
             </p>
-            <p className="mt-1 text-xs text-[#7A869A] truncate">
+            <p className="mt-1 text-xs text-[#686871] truncate">
               {assignedProp ? assignedProp.address : 'Await landlord invitation'}
             </p>
           </div>
-          <div className="bg-white border border-[#E6E3DC] rounded-xl p-5">
-            <p className="text-xs font-medium text-[#6B778C]">Preserved Move-In Photos</p>
-            <p className="mt-2 text-3xl font-semibold font-mono tabular-nums text-[#0F1E36]">
-              {moveInPhotos.length}
-            </p>
-            <p className="mt-1 text-xs text-[#7A869A]">Original baseline files intact</p>
+          <div className="bg-white border border-[#E6E2D8] rounded-[12px] p-5">
+            <p className="text-xs font-medium text-[#686871]">Preserved Move-In Photos</p>
+            <AnimatedKpiValue value={moveInPhotos.length} />
+            <p className="mt-1 text-xs text-[#686871]">Original baseline files intact</p>
           </div>
-          <div className="bg-white border border-[#E6E3DC] rounded-xl p-5">
-            <p className="text-xs font-medium text-[#6B778C]">Inspection Sessions</p>
-            <p className="mt-2 text-3xl font-semibold font-mono tabular-nums text-[#0F1E36]">
-              {inspections.length}
-            </p>
-            <p className="mt-1 text-xs text-[#7A869A]">
+          <div className="bg-white border border-[#E6E2D8] rounded-[12px] p-5">
+            <p className="text-xs font-medium text-[#686871]">Inspection Sessions</p>
+            <AnimatedKpiValue value={scopedInspections.length} />
+            <p className="mt-1 text-xs text-[#686871]">
               {completedInspections.length} sealed · {activeInspections.length} active
             </p>
           </div>
-          <div className="bg-white border border-[#E6E3DC] rounded-xl p-5">
-            <p className="text-xs font-medium text-[#6B778C]">Open Disputes</p>
-            <p
-              className={`mt-2 text-3xl font-semibold font-mono tabular-nums ${
-                openDisputes.length > 0 ? 'text-[#B91C1C]' : 'text-[#0F6B48]'
-              }`}
-            >
-              {openDisputes.length}
-            </p>
-            <p className="mt-1 text-xs text-[#7A869A]">
+          <div className="bg-white border border-[#E6E2D8] rounded-[12px] p-5">
+            <p className="text-xs font-medium text-[#686871]">Open Disputes</p>
+            <AnimatedKpiValue value={openDisputes.length} alert={openDisputes.length > 0} />
+            <p className="mt-1 text-xs text-[#686871]">
               {openDisputes.length > 0 ? 'Comment or request manual review' : 'No active disputes'}
             </p>
           </div>
         </section>
 
+        {/* Security Deposit & Insurance Claims Summary Strip */}
+        {(scopedDeposits.length > 0 || scopedClaims.length > 0) && (
+          <section className="grid md:grid-cols-2 gap-4">
+            <div className="bg-white border border-[#E6E2D8] rounded-[12px] p-5 flex items-center justify-between gap-4">
+              <div className="min-w-0">
+                <p className="text-xs font-medium text-[#686871]">Security Deposit Transparency</p>
+                <p className="mt-1 text-lg font-semibold font-mono tabular-nums text-[#0E0E11]">
+                  Paid {formatMoney(depositTotals.paid, 'INR')} · Returned{' '}
+                  {formatMoney(depositTotals.returned, 'INR')}
+                </p>
+                <p className="mt-0.5 text-xs text-[#686871] font-mono tabular-nums">
+                  {scopedDeposits.length} deposit ledger{scopedDeposits.length === 1 ? '' : 's'} ·
+                  Demanded {formatMoney(depositTotals.demanded, 'INR')}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={onOpenDeposits}
+                className="inline-flex items-center gap-1 px-3 py-2 text-xs font-medium text-[#0E0E11] bg-white border border-[#DCD7CC] hover:bg-[#F0EDE5] rounded-[9px] whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <span>Open Deposits</span>
+                <ArrowUpRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            <div className="bg-white border border-[#E6E2D8] rounded-[12px] p-5 flex items-center justify-between gap-4">
+              <div className="min-w-0">
+                <p className="text-xs font-medium text-[#686871]">
+                  Insurance Pre-Policy &amp; FNOL Claims
+                </p>
+                <p className="mt-1 text-lg font-semibold font-mono tabular-nums text-[#0E0E11]">
+                  {formatMoney(claimStats.totalClaimed, 'INR')} Claimed
+                </p>
+                <p className="mt-0.5 text-xs text-[#686871] font-mono tabular-nums">
+                  {claimStats.totalClaims} claim dossier{claimStats.totalClaims === 1 ? '' : 's'} ·{' '}
+                  {claimStats.siuCount} SIU hold{claimStats.siuCount === 1 ? '' : 's'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={onOpenClaims}
+                className="inline-flex items-center gap-1 px-3 py-2 text-xs font-medium text-[#0E0E11] bg-white border border-[#DCD7CC] hover:bg-[#F0EDE5] rounded-[9px] whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <span>Open Claims</span>
+                <ArrowUpRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </section>
+        )}
+
         {/* Active Disputes Spotlight */}
         {openDisputes.length > 0 && (
-          <section className="bg-white border border-[#FECACA] rounded-xl p-6 space-y-3">
+          <section className="bg-white border border-[#F5B7B1] rounded-[12px] p-6 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-base font-semibold text-[#991B1B] inline-flex items-center gap-2">
+              <h2 className="text-base font-semibold text-[#B42318] inline-flex items-center gap-2">
                 <ShieldAlert className="w-4 h-4" />
                 <span>Active Dispute Workflow Requiring Attention ({openDisputes.length})</span>
               </h2>
               <button
                 type="button"
                 onClick={() => onOpenInspection(openDisputes[0].inspectionId)}
-                className="inline-flex items-center gap-1 px-3.5 py-1.5 text-xs font-medium text-white bg-[#991B1B] hover:bg-[#7F1D1D] rounded-lg cursor-pointer"
+                className="inline-flex items-center gap-1 px-3.5 py-1.5 text-xs font-medium text-white bg-[#B42318] hover:bg-[#911C13] rounded-[9px] cursor-pointer"
               >
-                <span>Open Dispute & Respond</span>
+                <span>Open Dispute &amp; Respond</span>
                 <ArrowUpRight className="w-3.5 h-3.5" />
               </button>
             </div>
             {openDisputes.map((d) => (
-              <div key={d.id} className="text-xs text-[#42526E] border-t border-[#FEE2E2] pt-3">
-                <p className="font-semibold text-[#0F1E36]">
+              <div key={d.id} className="text-xs text-[#43434A] border-t border-[#FEE2E2] pt-3">
+                <p className="font-semibold text-[#0E0E11]">
                   {d.id} · Status: {humanizeLabel(d.status)} · Inspection {d.inspectionId}
                 </p>
                 <p className="mt-1 leading-relaxed">{d.reason}</p>
@@ -229,25 +459,25 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
 
         {/* Move-In Baseline Evidence + Latest Findings & Landlord Comments */}
         <div className="grid lg:grid-cols-12 gap-6 items-start">
-          <div className="lg:col-span-7 bg-white border border-[#E6E3DC] rounded-xl overflow-hidden">
-            <div className="px-6 py-4 border-b border-[#E6E3DC] flex items-center justify-between">
-              <h2 className="text-base font-semibold text-[#0F1E36]">Move-In Baseline Photographs</h2>
+          <div className="lg:col-span-7 bg-white border border-[#E6E2D8] rounded-[12px] overflow-hidden">
+            <div className="px-6 py-4 border-b border-[#E6E2D8] flex items-center justify-between">
+              <h2 className="text-base font-semibold text-[#0E0E11]">Move-In Baseline Photographs</h2>
               <button
                 type="button"
                 onClick={onOpenTimeline}
-                className="text-xs font-medium text-[#157F56] hover:underline cursor-pointer"
+                className="text-xs font-medium text-[#9A742E] hover:underline cursor-pointer"
               >
                 Open Full Timeline
               </button>
             </div>
             {moveInPhotos.length === 0 ? (
-              <p className="p-6 text-xs text-[#6B778C]">No move-in photographs recorded yet.</p>
+              <p className="p-6 text-xs text-[#686871]">No move-in photographs recorded yet.</p>
             ) : (
               <div className="p-5 grid sm:grid-cols-2 gap-4">
                 {moveInPhotos.slice(0, 4).map((im) => (
                   <div
                     key={im.id}
-                    className="border border-[#E6E3DC] rounded-lg overflow-hidden bg-[#F8F7F4]"
+                    className="border border-[#E6E2D8] rounded-[10px] overflow-hidden bg-[#F6F4EF]"
                   >
                     <img
                       src={im.fileUrl}
@@ -256,8 +486,8 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
                       className="w-full aspect-[4/3] object-cover"
                     />
                     <div className="p-3 bg-white text-xs space-y-0.5">
-                      <p className="font-semibold text-[#0F1E36] truncate">{im.viewpointLabel}</p>
-                      <p className="font-mono text-[11px] text-[#6B778C] tabular-nums">
+                      <p className="font-semibold text-[#0E0E11] truncate">{im.viewpointLabel}</p>
+                      <p className="font-mono text-[11px] text-[#686871] tabular-nums">
                         {im.id} · {formatTimestamp(im.serverUploadedAt, Boolean(im.isDemo))}
                       </p>
                     </div>
@@ -268,52 +498,50 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
           </div>
 
           <div className="lg:col-span-5 space-y-6">
-            {/* Latest Inspection Findings */}
-            <div className="bg-white border border-[#E6E3DC] rounded-xl overflow-hidden">
-              <div className="px-5 py-3.5 border-b border-[#E6E3DC]">
-                <h2 className="text-sm font-semibold text-[#0F1E36]">Latest Inspection Findings</h2>
+            <div className="bg-white border border-[#E6E2D8] rounded-[12px] overflow-hidden">
+              <div className="px-5 py-3.5 border-b border-[#E6E2D8]">
+                <h2 className="text-sm font-semibold text-[#0E0E11]">Latest Inspection Findings</h2>
               </div>
               <div className="divide-y divide-[#EFECE6]">
                 {latestFindings.length === 0 ? (
-                  <p className="p-5 text-xs text-[#6B778C]">No findings recorded yet.</p>
+                  <p className="p-5 text-xs text-[#686871]">No findings recorded yet.</p>
                 ) : (
                   latestFindings.map((f) => (
                     <button
                       key={f.id}
                       type="button"
                       onClick={() => onOpenInspection(f.inspectionId)}
-                      className="w-full text-left px-5 py-3.5 hover:bg-[#F8F7F4] transition-colors cursor-pointer"
+                      className="w-full text-left px-5 py-3.5 hover:bg-[#F6F4EF] transition-colors cursor-pointer"
                     >
-                      <p className="text-xs font-semibold text-[#0F1E36]">
+                      <p className="text-xs font-semibold text-[#0E0E11]">
                         {f.surface} · {CLASSIFICATION_META[f.classification].label}
                       </p>
-                      <p className="mt-1 text-xs text-[#526071] line-clamp-2">{f.observation}</p>
+                      <p className="mt-1 text-xs text-[#43434A] line-clamp-2">{f.observation}</p>
                     </button>
                   ))
                 )}
               </div>
             </div>
 
-            {/* Landlord / Manager Comments */}
-            <div className="bg-white border border-[#E6E3DC] rounded-xl overflow-hidden">
-              <div className="px-5 py-3.5 border-b border-[#E6E3DC]">
-                <h2 className="text-sm font-semibold text-[#0F1E36]">
-                  Landlord & Manager Comments ({landlordComments.length})
+            <div className="bg-white border border-[#E6E2D8] rounded-[12px] overflow-hidden">
+              <div className="px-5 py-3.5 border-b border-[#E6E2D8]">
+                <h2 className="text-sm font-semibold text-[#0E0E11]">
+                  Landlord &amp; Manager Comments ({landlordComments.length})
                 </h2>
               </div>
               <div className="divide-y divide-[#EFECE6] max-h-56 overflow-y-auto">
                 {landlordComments.length === 0 ? (
-                  <p className="p-5 text-xs text-[#6B778C]">No landlord comments yet.</p>
+                  <p className="p-5 text-xs text-[#686871]">No landlord comments yet.</p>
                 ) : (
                   landlordComments.slice(0, 5).map((c) => (
                     <div key={c.id} className="px-5 py-3 text-xs">
-                      <p className="font-medium text-[#0F1E36]">
+                      <p className="font-medium text-[#0E0E11]">
                         {c.authorName} ({humanizeLabel(c.authorRole)}) ·{' '}
-                        <span className="font-mono text-[11px] text-[#6B778C]">
+                        <span className="font-mono text-[11px] text-[#686871]">
                           {formatTimestamp(c.createdAt, isDemoSession)}
                         </span>
                       </p>
-                      <p className="mt-1 text-[#42526E] leading-relaxed">{c.body}</p>
+                      <p className="mt-1 text-[#43434A] leading-relaxed">{c.body}</p>
                     </div>
                   ))
                 )}
@@ -326,13 +554,32 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
   }
 
   // ------------------------------------------------------------------
-  // LANDLORD / PROPERTY MANAGER DASHBOARD
+  // DYNAMIC LANDLORD / PROPERTY MANAGER COMMAND DASHBOARD
   // ------------------------------------------------------------------
   const kpis = [
-    { label: 'Authorized Properties', value: properties.length, detail: 'Active portfolio' },
-    { label: 'Active Inspections', value: activeInspections.length, detail: 'In progress or review' },
-    { label: 'New Damage Observations', value: newDamageFindings.length, detail: 'Across room reviews' },
-    { label: 'Pending Reviews', value: pendingReviews.length, detail: 'Awaiting human decision' },
+    {
+      label: selectedPropertyScope === 'all' ? 'Authorized Properties' : 'Selected Property',
+      value: selectedPropertyScope === 'all' ? properties.length : 1,
+      detail:
+        selectedPropertyScope === 'all'
+          ? 'Live portfolio scope'
+          : propById.get(selectedPropertyScope)?.name || selectedPropertyScope,
+    },
+    {
+      label: 'Active Inspections',
+      value: activeInspections.length,
+      detail: `${completedInspections.length} finalized`,
+    },
+    {
+      label: 'New Damage Observations',
+      value: newDamageFindings.length,
+      detail: 'Across room reviews',
+    },
+    {
+      label: 'Pending Reviews',
+      value: pendingReviews.length,
+      detail: 'Awaiting human sign-off',
+    },
     {
       label: 'Disputes & Trust Flags',
       value: openDisputes.length + flaggedTrustImages.length,
@@ -341,23 +588,25 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
     },
   ];
 
+  const verifiedPct =
+    scopedImages.length > 0 ? Math.round((verifiedImagesCount / scopedImages.length) * 100) : 100;
+
   return (
-    <div className="space-y-8">
-      {/* Page Heading */}
+    <div className="space-y-7">
+      {/* Page Heading + Dynamic Property Scope Bar */}
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <p className="text-xs font-mono uppercase tracking-wide text-[#157F56] font-semibold">
+          <p className="text-xs font-mono text-[#9A742E] font-medium">
             {profile.role === 'property_manager'
-              ? 'Property Manager Evidence Dashboard'
-              : 'Landlord Evidence Dashboard'}
+              ? 'Property Manager Command Center'
+              : 'Landlord Evidence Command Center'}
           </p>
-          <h1 className="mt-1 text-2xl font-semibold text-[#0F1E36] tracking-tight">
-            Portfolio Evidence & Trust Overview
+          <h1 className="mt-1 text-3xl font-medium text-[#0E0E11] tracking-tight font-editorial">
+            Portfolio Evidence &amp; Trust Overview
           </h1>
-          <p className="mt-1 text-sm text-[#526071]">
-            Signed in as {profile.displayName} ({humanizeLabel(profile.role)}). Monitor inspection
-            schedules, visual comparisons, Image Trust Analyzer alerts, and tenant dispute
-            workflows.
+          <p className="mt-1.5 text-sm text-[#43434A]">
+            Signed in as {profile.displayName} ({humanizeLabel(profile.role)}). Filter by property
+            or analytics lens below to inspect live integrity, deposits, and insurance claims.
           </p>
         </div>
         {!isDemoSession && !properties.some((p) => p.isDemo) && (
@@ -365,45 +614,257 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
             type="button"
             disabled={seedingDemo}
             onClick={onLoadDemo}
-            className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium text-[#0F1E36] bg-white border border-[#DCD8CE] hover:bg-[#F3F1EC] disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+            className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium text-[#0E0E11] bg-white border border-[#DCD7CC] hover:bg-[#F0EDE5] disabled:opacity-60 rounded-[9px] transition-colors whitespace-nowrap cursor-pointer"
           >
-            <Layers className="w-3.5 h-3.5 text-[#157F56]" />
-            <span>{seedingDemo ? 'Preparing Demo Workspace…' : 'Load Demo Workspace (The Cedars 4B)'}</span>
+            <Layers className="w-3.5 h-3.5 text-[#9A742E]" />
+            <span>
+              {seedingDemo ? 'Preparing Sample Workspace…' : 'Load Sample Property (The Cedars 4B)'}
+            </span>
           </button>
         )}
       </div>
 
-      {/* 5-Column KPI Strip */}
+      {/* Interactive Dynamic Property Scope Selector */}
+      {properties.length > 1 && (
+        <div
+          className="flex items-center gap-1.5 p-1 bg-[#EAE6DC] rounded-[11px] overflow-x-auto"
+          role="tablist"
+          aria-label="Filter dashboard by property"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={selectedPropertyScope === 'all'}
+            onClick={() => setSelectedPropertyScope('all')}
+            className={`px-3.5 py-1.5 text-xs font-medium rounded-[8px] transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              selectedPropertyScope === 'all'
+                ? 'bg-[#0E0E11] text-[#F5F3EE]'
+                : 'text-[#43434A] hover:text-[#0E0E11]'
+            }`}
+          >
+            All Properties ({properties.length})
+          </button>
+          {properties.map((p) => {
+            const active = selectedPropertyScope === p.id;
+            return (
+              <button
+                key={p.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setSelectedPropertyScope(p.id)}
+                className={`px-3.5 py-1.5 text-xs font-medium rounded-[8px] transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  active
+                    ? 'bg-[#0E0E11] text-[#F5F3EE]'
+                    : 'text-[#43434A] hover:text-[#0E0E11]'
+                }`}
+              >
+                {p.name}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {/* 5-Column Animated KPI Strip */}
       <section className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
         {kpis.map((kpi) => (
-          <div key={kpi.label} className="bg-white border border-[#E6E3DC] rounded-xl p-5">
-            <p className="text-xs font-medium text-[#6B778C]">{kpi.label}</p>
-            <p
-              className={`mt-2 text-3xl font-semibold font-mono tabular-nums ${
-                kpi.alert ? 'text-[#B91C1C]' : 'text-[#0F1E36]'
-              }`}
-            >
-              {kpi.value}
-            </p>
-            <p className="mt-1 text-xs text-[#7A869A]">{kpi.detail}</p>
+          <div
+            key={kpi.label}
+            className="bg-white border border-[#E6E2D8] rounded-[12px] p-5 transition-colors hover:border-[#9A742E]/45"
+          >
+            <p className="text-xs font-medium text-[#686871]">{kpi.label}</p>
+            <AnimatedKpiValue value={kpi.value} alert={kpi.alert} />
+            <p className="mt-1 text-xs text-[#686871] truncate">{kpi.detail}</p>
           </div>
         ))}
       </section>
+
+      {/* Dynamic Interactive Portfolio Intelligence & Breakdown Panel */}
+      {properties.length > 0 && (
+        <section className="bg-[#0C0C0F] text-[#F5F3EE] border border-white/10 rounded-[14px] p-6 space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <p className="text-[11px] font-mono text-[#D6B26E]">Live Portfolio Telemetry</p>
+              <h2 className="mt-0.5 text-lg font-medium font-editorial text-[#F5F3EE]">
+                {analyticsLens === 'evidence'
+                  ? 'Evidence Integrity & Photo Volume by Property'
+                  : analyticsLens === 'deposits'
+                    ? 'Security Deposit Capital Paid vs. Returned'
+                    : 'Insurance FNOL Exposure & Fraud Hold Distribution'}
+              </h2>
+            </div>
+
+            <div className="flex items-center gap-1 p-1 bg-[#16161C] border border-white/10 rounded-[9px]">
+              {(
+                [
+                  { id: 'evidence', label: 'Evidence & Trust' },
+                  { id: 'deposits', label: 'Deposits' },
+                  { id: 'claims', label: 'Insurance FNOL' },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setAnalyticsLens(tab.id)}
+                  className={`px-3 py-1.5 text-xs font-medium rounded-[7px] transition-colors whitespace-nowrap cursor-pointer ${
+                    analyticsLens === tab.id
+                      ? 'bg-[#D6B26E] text-[#070708]'
+                      : 'text-[#A3A09A] hover:text-[#F5F3EE]'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Interactive Bar Visualizer + Summary Column */}
+          <div className="grid lg:grid-cols-12 gap-6 items-center">
+            <div className="lg:col-span-8 space-y-3">
+              {propertyBreakdown.map((row) => {
+                const rawValue =
+                  analyticsLens === 'evidence'
+                    ? row.imageCount
+                    : analyticsLens === 'deposits'
+                      ? row.paidDeposit
+                      : row.claimedAmount;
+                const pct = Math.max(6, Math.round((rawValue / maxBreakdownMetric) * 100));
+                const isSelected = selectedPropertyScope === row.id;
+
+                return (
+                  <button
+                    key={row.id}
+                    type="button"
+                    onClick={() =>
+                      setSelectedPropertyScope((prev) => (prev === row.id ? 'all' : row.id))
+                    }
+                    className={`w-full text-left p-2.5 rounded-[9px] border transition-colors cursor-pointer ${
+                      isSelected
+                        ? 'bg-[#191921] border-[#D6B26E]/60'
+                        : 'bg-[#121217] border-white/[0.06] hover:border-white/20'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between text-xs mb-1.5 gap-3">
+                      <span className="font-medium text-[#F5F3EE] truncate">
+                        {row.name}{' '}
+                        <span className="font-mono text-[11px] text-[#84817B]">· {row.id}</span>
+                      </span>
+                      <span className="font-mono tabular-nums text-[#D6B26E] shrink-0">
+                        {analyticsLens === 'evidence'
+                          ? `${row.imageCount} photo${row.imageCount === 1 ? '' : 's'} · ${row.inspectionCount} insp.`
+                          : analyticsLens === 'deposits'
+                            ? formatMoney(row.paidDeposit, 'INR')
+                            : formatMoney(row.claimedAmount, 'INR')}
+                      </span>
+                    </div>
+                    <div className="h-2 w-full bg-white/[0.07] rounded-full overflow-hidden">
+                      <div
+                        className="h-full rounded-full transition-all duration-300"
+                        style={{
+                          width: `${pct}%`,
+                          backgroundColor: row.hasAlert
+                            ? '#D6B26E'
+                            : analyticsLens === 'claims'
+                              ? '#45C494'
+                              : '#D6B26E',
+                        }}
+                      />
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Dynamic Lens Summary Box */}
+            <div className="lg:col-span-4 bg-[#14141A] border border-white/10 rounded-[12px] p-5 space-y-4">
+              {analyticsLens === 'evidence' && (
+                <>
+                  <div>
+                    <p className="text-xs text-[#9C9992]">Verified Photo Integrity</p>
+                    <p className="mt-1 text-3xl font-semibold font-mono tabular-nums text-[#45C494]">
+                      {verifiedPct}%
+                    </p>
+                    <p className="mt-1 text-xs text-[#9C9992] font-mono tabular-nums">
+                      {verifiedImagesCount} clean · {flaggedTrustImages.length} flagged of{' '}
+                      {scopedImages.length} total
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={onOpenTrustAnalyzer}
+                    className="w-full py-2 px-3 text-xs font-medium text-[#070708] bg-[#D6B26E] hover:bg-[#E5C585] rounded-[8px] flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <span>Open Image Trust Analyzer</span>
+                    <ArrowUpRight className="w-3.5 h-3.5" />
+                  </button>
+                </>
+              )}
+
+              {analyticsLens === 'deposits' && (
+                <>
+                  <div>
+                    <p className="text-xs text-[#9C9992]">Security Deposits Paid / Returned</p>
+                    <p className="mt-1 text-2xl font-semibold font-mono tabular-nums text-[#F5F3EE]">
+                      {formatMoney(depositTotals.paid, 'INR')}
+                    </p>
+                    <p className="mt-1 text-xs text-[#45C494] font-mono tabular-nums">
+                      Returned: {formatMoney(depositTotals.returned, 'INR')} · Demanded:{' '}
+                      {formatMoney(depositTotals.demanded, 'INR')}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={onOpenDeposits}
+                    className="w-full py-2 px-3 text-xs font-medium text-[#070708] bg-[#D6B26E] hover:bg-[#E5C585] rounded-[8px] flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <span>Open Security Deposits</span>
+                    <ArrowUpRight className="w-3.5 h-3.5" />
+                  </button>
+                </>
+              )}
+
+              {analyticsLens === 'claims' && (
+                <>
+                  <div>
+                    <p className="text-xs text-[#9C9992]">Claimed Exposure / SIU Fraud Hold</p>
+                    <p className="mt-1 text-2xl font-semibold font-mono tabular-nums text-[#F5F3EE]">
+                      {formatMoney(claimStats.totalClaimed, 'INR')}
+                    </p>
+                    <p className="mt-1 text-xs text-[#F87171] font-mono tabular-nums">
+                      SIU Held: {formatMoney(claimStats.fraudHoldExposure, 'INR')} (
+                      {claimStats.siuCount} flagged)
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={onOpenClaims}
+                    className="w-full py-2 px-3 text-xs font-medium text-[#070708] bg-[#D6B26E] hover:bg-[#E5C585] rounded-[8px] flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <span>Open Insurance Claims</span>
+                    <ArrowUpRight className="w-3.5 h-3.5" />
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+        </section>
+      )}
 
       {/* Active Dispute & Image Trust Alerts Strip */}
       {(openDisputes.length > 0 || flaggedTrustImages.length > 0) && (
         <div className="grid lg:grid-cols-2 gap-6">
           {openDisputes.length > 0 && (
-            <section className="bg-white border border-[#FECACA] rounded-xl p-5 space-y-3">
+            <section className="bg-white border border-[#F5B7B1] rounded-[12px] p-5 space-y-3">
               <div className="flex items-center justify-between gap-2">
-                <h2 className="text-sm font-semibold text-[#991B1B] inline-flex items-center gap-1.5">
+                <h2 className="text-sm font-semibold text-[#B42318] inline-flex items-center gap-1.5">
                   <ShieldAlert className="w-4 h-4" />
                   <span>Active Dispute Workflow ({openDisputes.length})</span>
                 </h2>
                 <button
                   type="button"
                   onClick={() => onOpenInspection(openDisputes[0].inspectionId)}
-                  className="text-xs font-medium text-[#991B1B] hover:underline cursor-pointer"
+                  className="text-xs font-medium text-[#B42318] hover:underline cursor-pointer"
                 >
                   Open Inspection
                 </button>
@@ -412,10 +873,10 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
                 const prop = propById.get(d.propertyId);
                 return (
                   <div key={d.id} className="text-xs border-t border-[#FEE2E2] pt-2.5 space-y-1">
-                    <p className="font-semibold text-[#0F1E36]">
+                    <p className="font-semibold text-[#0E0E11]">
                       {prop?.name || d.propertyId} · {d.id} · {humanizeLabel(d.status)}
                     </p>
-                    <p className="text-[#526071] line-clamp-2 leading-relaxed">{d.reason}</p>
+                    <p className="text-[#43434A] line-clamp-2 leading-relaxed">{d.reason}</p>
                   </div>
                 );
               })}
@@ -423,16 +884,16 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
           )}
 
           {flaggedTrustImages.length > 0 && (
-            <section className="bg-white border border-[#FDE68A] rounded-xl p-5 space-y-3">
+            <section className="bg-white border border-[#D6B26E]/55 rounded-[12px] p-5 space-y-3">
               <div className="flex items-center justify-between gap-2">
-                <h2 className="text-sm font-semibold text-[#92400E] inline-flex items-center gap-1.5">
+                <h2 className="text-sm font-semibold text-[#7D5D22] inline-flex items-center gap-1.5">
                   <ShieldCheck className="w-4 h-4" />
                   <span>Image Trust Analyzer Alerts ({flaggedTrustImages.length})</span>
                 </h2>
                 <button
                   type="button"
                   onClick={onOpenTrustAnalyzer}
-                  className="text-xs font-medium text-[#92400E] hover:underline cursor-pointer"
+                  className="text-xs font-medium text-[#7D5D22] hover:underline cursor-pointer"
                 >
                   Inspect Trust Layer
                 </button>
@@ -440,11 +901,11 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
               {flaggedTrustImages.slice(0, 2).map((im) => {
                 const cat = im.trustAssessment?.category ?? 'MANUAL_REVIEW_REQUIRED';
                 return (
-                  <div key={im.id} className="text-xs border-t border-[#FEF3C7] pt-2.5 space-y-1">
-                    <p className="font-semibold text-[#0F1E36]">
+                  <div key={im.id} className="text-xs border-t border-[#F0EDE5] pt-2.5 space-y-1">
+                    <p className="font-semibold text-[#0E0E11]">
                       {im.id} · {TRUST_CATEGORY_META[cat].label}
                     </p>
-                    <p className="text-[#526071] line-clamp-2 leading-relaxed">
+                    <p className="text-[#43434A] line-clamp-2 leading-relaxed">
                       {im.trustAssessment?.summary}
                     </p>
                   </div>
@@ -455,20 +916,22 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
         </div>
       )}
 
-      {/* Empty State or Activity + Portfolio Grid */}
+      {/* Empty State or Dynamic Searchable Activity + Portfolio Grid */}
       {properties.length === 0 ? (
-        <div className="bg-white border border-[#E6E3DC] rounded-xl p-10 text-center max-w-2xl mx-auto">
-          <FolderPlus className="w-8 h-8 text-[#157F56] mx-auto mb-3" />
-          <h2 className="text-lg font-semibold text-[#0F1E36]">Start your first evidence record</h2>
-          <p className="mt-2 text-sm text-[#526071] max-w-md mx-auto">
-            Register a rental property with rooms and fixtures, or load our clearly marked demo
+        <div className="bg-white border border-[#E6E2D8] rounded-[14px] p-10 text-center max-w-2xl mx-auto">
+          <FolderPlus className="w-8 h-8 text-[#9A742E] mx-auto mb-3" />
+          <h2 className="text-xl font-medium font-editorial text-[#0E0E11]">
+            Start your first evidence record
+          </h2>
+          <p className="mt-2 text-sm text-[#43434A] max-w-md mx-auto">
+            Register a rental property with rooms and fixtures, or load our clearly marked sample
             workspace with real before-and-after move-in/move-out photographs and CV heatmaps.
           </p>
           <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
             <button
               type="button"
               onClick={onCreatePropertyNav}
-              className="px-4 py-2.5 text-sm font-medium text-white bg-[#0F1E36] hover:bg-[#1B2D4B] rounded-lg transition-colors cursor-pointer"
+              className="px-4 py-2.5 text-sm font-medium text-[#F5F3EE] bg-[#0E0E11] hover:bg-[#222229] rounded-[9px] transition-colors cursor-pointer"
             >
               Register a Property
             </button>
@@ -476,32 +939,70 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
               type="button"
               disabled={seedingDemo}
               onClick={onLoadDemo}
-              className="px-4 py-2.5 text-sm font-medium text-[#0F1E36] bg-white border border-[#DCD8CE] hover:bg-[#F3F1EC] disabled:opacity-60 rounded-lg transition-colors cursor-pointer"
+              className="px-4 py-2.5 text-sm font-medium text-[#0E0E11] bg-white border border-[#DCD7CC] hover:bg-[#F0EDE5] disabled:opacity-60 rounded-[9px] transition-colors cursor-pointer"
             >
-              {seedingDemo ? 'Loading Demo…' : 'Load Demo Workspace'}
+              {seedingDemo ? 'Loading Sample…' : 'Load Sample Workspace'}
             </button>
           </div>
         </div>
       ) : (
         <div className="grid lg:grid-cols-12 gap-6 items-start">
-          {/* Recent Inspection Activity Table */}
-          <div className="lg:col-span-8 bg-white border border-[#E6E3DC] rounded-xl overflow-hidden">
-            <div className="px-6 py-4 border-b border-[#E6E3DC] flex items-center justify-between">
-              <h2 className="text-base font-semibold text-[#0F1E36]">Recent Inspection Activity</h2>
-              <span className="text-xs text-[#6B778C] font-mono tabular-nums">
-                {recentInspections.length} of {inspections.length} records
-              </span>
+          {/* Dynamic Filterable Inspection Activity Table */}
+          <div className="lg:col-span-8 bg-white border border-[#E6E2D8] rounded-[12px] overflow-hidden">
+            <div className="px-6 py-4 border-b border-[#E6E2D8] flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-semibold text-[#0E0E11]">Inspection Activity</h2>
+                <p className="text-xs text-[#686871] font-mono tabular-nums">
+                  Showing {filteredInspections.length} of {scopedInspections.length} records
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="flex items-center gap-0.5 p-0.5 bg-[#F0EDE5] rounded-[8px]">
+                  {(
+                    [
+                      { id: 'all', label: 'All' },
+                      { id: 'active', label: 'Active' },
+                      { id: 'finalized', label: 'Finalized' },
+                      { id: 'disputed', label: 'Disputed' },
+                    ] as const
+                  ).map((st) => (
+                    <button
+                      key={st.id}
+                      type="button"
+                      onClick={() => setStatusFilter(st.id)}
+                      className={`px-2.5 py-1 text-[11px] font-medium rounded-[6px] transition-colors cursor-pointer ${
+                        statusFilter === st.id
+                          ? 'bg-white text-[#0E0E11] shadow-xs'
+                          : 'text-[#686871] hover:text-[#0E0E11]'
+                      }`}
+                    >
+                      {st.label}
+                    </button>
+                  ))}
+                </div>
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-[#686871] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="search"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Filter inspections…"
+                    aria-label="Filter inspections"
+                    className="pl-8 pr-3 py-1.5 text-xs bg-[#F6F4EF] border border-[#DCD7CC] rounded-[8px] text-[#0E0E11] w-44 focus:outline-none focus:border-[#9A742E]"
+                  />
+                </div>
+              </div>
             </div>
-            {recentInspections.length === 0 ? (
-              <div className="p-8 text-center text-sm text-[#6B778C]">
-                No inspections recorded yet. Open a property to start a Move-In or Move-Out
-                inspection.
+
+            {filteredInspections.length === 0 ? (
+              <div className="p-8 text-center text-sm text-[#686871]">
+                No inspections match the active filter.
               </div>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse">
                   <thead>
-                    <tr className="border-b border-[#EFECE6] text-xs text-[#6B778C]">
+                    <tr className="border-b border-[#EFECE6] text-xs text-[#686871]">
                       <th className="py-3 px-6 font-medium">Inspection</th>
                       <th className="py-3 px-4 font-medium">Type</th>
                       <th className="py-3 px-4 font-medium">Status</th>
@@ -510,37 +1011,39 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#EFECE6] text-sm">
-                    {recentInspections.map((insp) => {
+                    {filteredInspections.map((insp) => {
                       const prop = propById.get(insp.propertyId);
                       const statusColor =
                         insp.status === 'finalized'
-                          ? 'text-[#0F6B48]'
+                          ? 'text-[#0F7652]'
                           : insp.status === 'disputed'
-                            ? 'text-[#B91C1C]'
-                            : 'text-[#B45309]';
+                            ? 'text-[#B42318]'
+                            : 'text-[#9A742E]';
                       return (
-                        <tr key={insp.id} className="hover:bg-[#F8F7F4]/80 transition-colors">
+                        <tr key={insp.id} className="hover:bg-[#F6F4EF]/80 transition-colors">
                           <td className="py-3.5 px-6">
-                            <p className="font-medium text-[#0F1E36]">{insp.title}</p>
-                            <p className="text-xs text-[#6B778C]">
+                            <p className="font-medium text-[#0E0E11]">{insp.title}</p>
+                            <p className="text-xs text-[#686871]">
                               {prop?.name || insp.propertyId}
-                              {insp.isDemo ? ' · DEMO DATA' : ''}
+                              {insp.isDemo ? ' · SAMPLE' : ''}
                             </p>
                           </td>
-                          <td className="py-3.5 px-4 text-xs text-[#526071] whitespace-nowrap">
+                          <td className="py-3.5 px-4 text-xs text-[#43434A] whitespace-nowrap">
                             {humanizeLabel(insp.type)}
                           </td>
-                          <td className={`py-3.5 px-4 text-xs font-medium whitespace-nowrap ${statusColor}`}>
+                          <td
+                            className={`py-3.5 px-4 text-xs font-medium whitespace-nowrap ${statusColor}`}
+                          >
                             {humanizeLabel(insp.status)}
                           </td>
-                          <td className="py-3.5 px-4 text-xs text-[#6B778C] font-mono tabular-nums text-right whitespace-nowrap">
+                          <td className="py-3.5 px-4 text-xs text-[#686871] font-mono tabular-nums text-right whitespace-nowrap">
                             {formatTimestamp(insp.updatedAt, Boolean(insp.isDemo))}
                           </td>
                           <td className="py-3.5 px-6 text-right">
                             <button
                               type="button"
                               onClick={() => onOpenInspection(insp.id)}
-                              className="inline-flex items-center gap-1 text-xs font-medium text-[#0F1E36] hover:text-[#157F56] cursor-pointer whitespace-nowrap"
+                              className="inline-flex items-center gap-1 text-xs font-medium text-[#0E0E11] hover:text-[#9A742E] cursor-pointer whitespace-nowrap"
                             >
                               <span>Open</span>
                               <ArrowUpRight className="w-3.5 h-3.5" />
@@ -557,10 +1060,10 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
 
           {/* Properties Snapshot + Quick Reports Link */}
           <div className="lg:col-span-4 space-y-6">
-            <div className="bg-white border border-[#E6E3DC] rounded-xl overflow-hidden">
-              <div className="px-6 py-4 border-b border-[#E6E3DC] flex items-center justify-between">
-                <h2 className="text-base font-semibold text-[#0F1E36]">Registered Properties</h2>
-                <span className="text-xs text-[#6B778C] font-mono tabular-nums">
+            <div className="bg-white border border-[#E6E2D8] rounded-[12px] overflow-hidden">
+              <div className="px-6 py-4 border-b border-[#E6E2D8] flex items-center justify-between">
+                <h2 className="text-base font-semibold text-[#0E0E11]">Registered Properties</h2>
+                <span className="text-xs text-[#686871] font-mono tabular-nums">
                   {properties.length}
                 </span>
               </div>
@@ -572,15 +1075,18 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
                       key={prop.id}
                       type="button"
                       onClick={() => onOpenProperty(prop.id)}
-                      className="w-full text-left px-6 py-3.5 hover:bg-[#F8F7F4] transition-colors flex items-center justify-between gap-3 cursor-pointer"
+                      className="w-full text-left px-6 py-3.5 hover:bg-[#F6F4EF] transition-colors flex items-center justify-between gap-3 cursor-pointer"
                     >
                       <div className="min-w-0">
-                        <p className="text-sm font-medium text-[#0F1E36] truncate">{prop.name}</p>
-                        <p className="text-xs text-[#6B778C] truncate">
-                          {prop.address} · {prop.occupancyStatus ? humanizeLabel(prop.occupancyStatus) : `${count} insp.`}
+                        <p className="text-sm font-medium text-[#0E0E11] truncate">{prop.name}</p>
+                        <p className="text-xs text-[#686871] truncate">
+                          {prop.address} ·{' '}
+                          {prop.occupancyStatus
+                            ? humanizeLabel(prop.occupancyStatus)
+                            : `${count} insp.`}
                         </p>
                       </div>
-                      <ArrowUpRight className="w-4 h-4 text-[#7A869A] shrink-0" />
+                      <ArrowUpRight className="w-4 h-4 text-[#686871] shrink-0" />
                     </button>
                   );
                 })}
@@ -588,19 +1094,19 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
             </div>
 
             {reports.length > 0 && (
-              <div className="bg-white border border-[#E6E3DC] rounded-xl p-5 flex items-center justify-between gap-3">
+              <div className="bg-white border border-[#E6E2D8] rounded-[12px] p-5 flex items-center justify-between gap-3">
                 <div>
-                  <p className="text-sm font-semibold text-[#0F1E36]">Downloadable PDF Reports</p>
-                  <p className="text-xs text-[#6B778C]">
+                  <p className="text-sm font-semibold text-[#0E0E11]">Downloadable PDF Reports</p>
+                  <p className="text-xs text-[#686871]">
                     {reports.length} compiled evidence report{reports.length === 1 ? '' : 's'} ready
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={onOpenReports}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-white bg-[#157F56] hover:bg-[#0F6B48] rounded-lg cursor-pointer shrink-0"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-[#F5F3EE] bg-[#0E0E11] hover:bg-[#222229] rounded-[9px] cursor-pointer shrink-0"
                 >
-                  <Download className="w-3.5 h-3.5" />
+                  <Download className="w-3.5 h-3.5 text-[#D6B26E]" />
                   <span>Reports</span>
                 </button>
               </div>
@@ -611,4 +1117,3 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
     </div>
   );
 };
-

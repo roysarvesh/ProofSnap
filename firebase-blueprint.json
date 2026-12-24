@@ -294,6 +294,108 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "propertyId", "ownerId", "actorUid", "participantIds", "action", "entityType", "entityId", "summary", "createdAt"]
+    },
+    "SecurityDepositLedger": {
+      "title": "SecurityDepositLedger",
+      "description": "Transparent security deposit demand, tenant payment record, evidence-linked deductions, and move-out refund settlement ledger.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "propertyId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "participantIds": { "type": "array" },
+        "landlordName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "tenantId": { "type": "string", "maxLength": 128 },
+        "tenantName": { "type": "string", "maxLength": 120 },
+        "leaseReference": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "currency": { "type": "string", "enum": ["INR", "USD", "GBP"] },
+        "monthlyRent": { "type": "number" },
+        "demandedAmount": { "type": "number" },
+        "custodyType": { "type": "string", "enum": ["landlord_direct", "escrow_locker", "surety_bond"] },
+        "status": { "type": "string", "enum": ["demand_issued", "payment_submitted", "held", "settlement_pending", "partially_returned", "returned"] },
+        "demandedAt": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "dueDate": { "type": "string", "maxLength": 64 },
+        "paidAmount": { "type": "number" },
+        "paymentMethod": { "type": "string", "maxLength": 60 },
+        "paymentReference": { "type": "string", "maxLength": 120 },
+        "paidAt": { "type": "string", "maxLength": 64 },
+        "paymentVerifiedByLandlord": { "type": "boolean" },
+        "paymentVerifiedAt": { "type": "string", "maxLength": 64 },
+        "deductions": { "type": "array" },
+        "returnedAmount": { "type": "number" },
+        "refundMethod": { "type": "string", "maxLength": 60 },
+        "refundReference": { "type": "string", "maxLength": 120 },
+        "returnedAt": { "type": "string", "maxLength": 64 },
+        "refundAcknowledgedByTenant": { "type": "boolean" },
+        "refundAcknowledgedAt": { "type": "string", "maxLength": 64 },
+        "notes": { "type": "string", "maxLength": 1200 },
+        "isDemo": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "propertyId", "ownerId", "participantIds", "landlordName", "leaseReference", "currency", "monthlyRent", "demandedAmount", "custodyType", "status", "demandedAt", "paidAmount", "deductions", "returnedAmount", "createdAt", "updatedAt"]
+    },
+    "AnnexureLink": {
+      "title": "AnnexureLink",
+      "description": "Metadata record for a lease-embedded Wedge B verification annexure share link distributed via WhatsApp or partner APIs.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "propertyId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "participantIds": { "type": "array" },
+        "depositId": { "type": "string", "maxLength": 128 },
+        "inspectionId": { "type": "string", "maxLength": 128 },
+        "leaseReference": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "partnerName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "recipientLabel": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "channel": { "type": "string", "enum": ["whatsapp", "sms", "email", "api_embed"] },
+        "status": { "type": "string", "enum": ["active", "acknowledged", "expired", "revoked"] },
+        "scope": { "type": "string", "enum": ["full_annexure", "deposit_only", "move_in_only"] },
+        "expiresAt": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "portalPath": { "type": "string", "minLength": 1, "maxLength": 1024 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "propertyId", "ownerId", "participantIds", "leaseReference", "partnerName", "title", "recipientLabel", "channel", "status", "scope", "expiresAt", "createdBy", "portalPath", "createdAt", "updatedAt"]
+    },
+    "InsuranceClaimCase": {
+      "title": "InsuranceClaimCase",
+      "description": "Home insurance pre-policy baseline and FNOL damage claim verification case combining controlled capture, C2PA provenance, pixel forensics, and SSIM structural diffs.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "propertyId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "participantIds": { "type": "array" },
+        "policyNumber": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "insurerName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "policyholderName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "perilType": { "type": "string", "enum": ["water_damage", "structural_crack", "glass_breakage", "fire_smoke", "flooring_damage", "theft_missing_assets"] },
+        "claimStage": { "type": "string", "enum": ["pre_policy_baseline", "fnol_submitted", "forensics_verified", "adjuster_review", "siu_fraud_hold", "approved_for_payout", "rejected"] },
+        "currency": { "type": "string", "enum": ["INR", "USD", "GBP"] },
+        "coverageLimit": { "type": "number" },
+        "deductibleAmount": { "type": "number" },
+        "claimedAmount": { "type": "number" },
+        "recommendedPayout": { "type": "number" },
+        "incidentDate": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "reportedAt": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "roomId": { "type": "string", "maxLength": 128 },
+        "roomLabel": { "type": "string", "maxLength": 120 },
+        "prePolicyBaselineImageId": { "type": "string", "maxLength": 128 },
+        "prePolicyVerifiedAt": { "type": "string", "maxLength": 64 },
+        "fnolImageId": { "type": "string", "maxLength": 128 },
+        "fnolSubmittedAt": { "type": "string", "maxLength": 64 },
+        "heatmapUrl": { "type": "string", "maxLength": 1024 },
+        "linkedInspectionId": { "type": "string", "maxLength": 128 },
+        "notes": { "type": "string", "maxLength": 1200 },
+        "isDemo": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "propertyId", "ownerId", "participantIds", "policyNumber", "insurerName", "policyholderName", "perilType", "claimStage", "currency", "coverageLimit", "deductibleAmount", "claimedAmount", "recommendedPayout", "incidentDate", "reportedAt", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -348,6 +450,18 @@
     "/audit_logs/{logId}": {
       "schema": { "$ref": "#/entities/AuditLog" },
       "description": "Append-only audit trail recording evidence uploads, reviews, signatures, and sealing."
+    },
+    "/security_deposits/{depositId}": {
+      "schema": { "$ref": "#/entities/SecurityDepositLedger" },
+      "description": "Security deposit demand, tenant payment verification, evidence-linked deductions, and move-out refund ledgers."
+    },
+    "/annexure_links/{annexureId}": {
+      "schema": { "$ref": "#/entities/AnnexureLink" },
+      "description": "Lease-embedded verification annexure share links for partner APIs and WhatsApp delivery."
+    },
+    "/insurance_claims/{claimId}": {
+      "schema": { "$ref": "#/entities/InsuranceClaimCase" },
+      "description": "Home insurance pre-policy baseline and FNOL damage claim verification cases with forensic triage metadata."
     }
   }
 }
