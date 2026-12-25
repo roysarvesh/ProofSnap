@@ -1200,6 +1200,7 @@ export type SupportNavTarget =
   | 'trust'
   | 'reports'
   | 'annexure'
+  | 'swarm'
   | 'team'
   | 'profile'
   | 'settings';
@@ -1499,6 +1500,158 @@ export const MASCOT_RATING_META: Record<
     accentColor: '#45C494',
   },
 };
+
+// ------------------------------------------------------------------
+// ProofSnap v3.0 — 12-Agent Swarm & Chief Rating-Evolution Engine
+// ------------------------------------------------------------------
+export type ProductScenarioId =
+  | 'inspections'
+  | 'deposits'
+  | 'insurance_fnol'
+  | 'rent_payouts'
+  | 'annexure_portal'
+  | 'evidence_timeline'
+  | 'support_ux';
+
+export type SwarmWingId =
+  | 'forensics_vision'
+  | 'legal_mediation'
+  | 'financial_insurance'
+  | 'chief_evolution';
+
+export type SwarmAgentId =
+  | 'capture_quality_guardian'
+  | 'trust_forensics_auditor'
+  | 'ssim_diff_specialist'
+  | 'wear_damage_classifier'
+  | 'dispute_lease_mediator'
+  | 'compliance_chain_verifier'
+  | 'whatsapp_annexure_concierge'
+  | 'deposit_repair_actuary'
+  | 'insurance_fnol_triage'
+  | 'treasury_cfo_auditor'
+  | 'rating_ux_analyst'
+  | 'chief_evolution_director';
+
+export interface SwarmAgentProfile {
+  id: SwarmAgentId;
+  seatNumber: number;
+  name: string;
+  wing: SwarmWingId;
+  wingLabel: string;
+  mission: string;
+  coveredScenarios: ProductScenarioId[];
+  status: 'active' | 'dispatched' | 'upgraded';
+  lastRunAt: string;
+  lastVerdict: string;
+  confidence: number;
+  metricsSummary: string;
+}
+
+export interface ScenarioRatingEntry {
+  id: string;
+  scenario: ProductScenarioId;
+  rating: 1 | 2 | 3 | 4 | 5;
+  reviewerName: string;
+  reviewerRole: string;
+  frictionNote: string;
+  source: 'swarm_command' | 'snap_mascot';
+  createdAt: string;
+}
+
+export interface ScenarioRatingAggregate {
+  scenario: ProductScenarioId;
+  label: string;
+  description: string;
+  averageRating: number;
+  ratingCount: number;
+  lowestScore: number;
+  priorityBand: 'critical' | 'watch' | 'strong';
+  recentNotes: Array<{
+    id: string;
+    rating: number;
+    reviewerName: string;
+    frictionNote: string;
+    createdAt: string;
+  }>;
+}
+
+export interface AdaptivePolicyConfig {
+  captureSharpnessFloor: number;
+  ssimSensitivityThreshold: number;
+  aiSyntheticHoldThreshold: number;
+  autoZeroNormalWear: boolean;
+  strictDualSignoffRequired: boolean;
+  proactiveMultilingualEscalation: boolean;
+  cfoOverdueAlertDays: number;
+  annexureDefaultTtlDays: number;
+  activePolicyVersion: string;
+  lastUpdatedAt: string;
+}
+
+export interface SwarmAgentDeliverable {
+  agentId: SwarmAgentId;
+  agentName: string;
+  wing: SwarmWingId;
+  verdict: string;
+  metricBadge: string;
+  recommendedUpgrade: string;
+  confidence: number;
+}
+
+export interface ChiefUpgradeProposal {
+  id: string;
+  versionTag: string;
+  targetScenario: ProductScenarioId;
+  targetScenarioLabel: string;
+  triggerAverageRating: number;
+  title: string;
+  executiveSummary: string;
+  dispatchedAgentIds: SwarmAgentId[];
+  deliverables: SwarmAgentDeliverable[];
+  policyPatch: Partial<AdaptivePolicyConfig>;
+  policyPatchSummary: string[];
+  status: 'proposed' | 'applied';
+  modelUsed: string;
+  geminiStatus: 'live_gemini' | 'deterministic_only';
+  geminiError?: string;
+  createdAt: string;
+  appliedAt?: string;
+  auditHash?: string;
+}
+
+export interface SwarmDispatchResult {
+  runId: string;
+  scenario: ProductScenarioId;
+  scenarioLabel: string;
+  dispatchedAt: string;
+  durationMs: number;
+  modelUsed: string;
+  geminiStatus: 'live_gemini' | 'deterministic_only';
+  geminiError?: string;
+  consensusSummary: string;
+  overallConfidence: number;
+  deliverables: SwarmAgentDeliverable[];
+}
+
+export interface SwarmOverviewResponse {
+  releaseVersion: string;
+  agents: SwarmAgentProfile[];
+  scenarioRatings: ScenarioRatingAggregate[];
+  recentRatings: ScenarioRatingEntry[];
+  activePolicies: AdaptivePolicyConfig;
+  upgradeHistory: ChiefUpgradeProposal[];
+  recentDispatches: SwarmDispatchResult[];
+  stats: {
+    totalAgents: number;
+    totalRatings: number;
+    overallAverageRating: number;
+    appliedUpgradesCount: number;
+    totalSwarmRuns: number;
+    geminiConfigured: boolean;
+  };
+}
+
 
 
 

@@ -61,6 +61,7 @@ import { registerRentPayoutRoutes } from './rentPayoutRoutes';
 import { registerPaymentGatewayRoutes } from './paymentGatewayRoutes';
 import { registerSupportRoutes } from './supportRoutes';
 import { registerCfoRoutes } from './cfoRoutes';
+import { registerSwarmRoutes } from './swarmRoutes';
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -1411,6 +1412,8 @@ export function createApiRouter(): express.Router {
   registerSupportRoutes(router);
   // Mount Agentic CFO (5 Financial Sub-Agents + Live Stripe CFO_KEY Telemetry + Product Strategist)
   registerCfoRoutes(router);
+  // Mount v3.0 12-Agent ProofSnap Swarm & Chief Rating-Driven Product Evolution Engine
+  registerSwarmRoutes(router);
 
   return router;
 }

@@ -104,6 +104,7 @@ import { InsuranceClaimsPage } from './pages/InsuranceClaimsPage';
 import { AnnexureApiPage } from './pages/AnnexureApiPage';
 import { AnnexurePortalPage } from './pages/AnnexurePortalPage';
 import { UserProfilePage } from './pages/UserProfilePage';
+import { SwarmCommandPage } from './pages/SwarmCommandPage';
 import { SupportMascotWidget } from './components/support/SupportMascotWidget';
 import {
   ComparisonsPage,
@@ -541,6 +542,7 @@ export function App() {
     trust: 'Image Trust Analyzer',
     reports: 'Reports',
     annexure: 'Annexure API',
+    swarm: 'Agent Swarm',
     team: 'Team & Audit',
     profile: 'My Profile',
     settings: 'Settings',
@@ -733,6 +735,7 @@ export function App() {
               onOpenRent={() => setActiveNav('rent')}
               onOpenDeposits={() => setActiveNav('deposits')}
               onOpenCfo={() => setActiveNav('cfo')}
+              onOpenSwarm={() => setActiveNav('swarm')}
               onOpenClaims={() => setActiveNav('claims')}
               onOpenTimeline={() => setActiveNav('timeline')}
               onOpenTrustAnalyzer={() => setActiveNav('trust')}
@@ -1676,6 +1679,24 @@ export function App() {
               }}
               onRevokeAnnexure={async (annexureId) => {
                 await revokeAnnexureLink(annexureId);
+                if (isDemoSession) {
+                  await refreshDemoWorkspace();
+                } else if (firebaseUser) {
+                  await refreshWorkspace(firebaseUser);
+                }
+              }}
+            />
+          )}
+
+          {activeNav === 'swarm' && (
+            <SwarmCommandPage
+              profile={profile}
+              isDemoSession={isDemoSession}
+              onNavigateSection={(sec) => {
+                if (sec === 'claims') setWorkspaceMode('insurance');
+                setActiveNav(sec);
+              }}
+              onUpgradeApplied={async () => {
                 if (isDemoSession) {
                   await refreshDemoWorkspace();
                 } else if (firebaseUser) {

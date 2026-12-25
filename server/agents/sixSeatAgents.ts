@@ -17,6 +17,7 @@ import { decodeImageBuffer } from '../vision/imageCodec';
 import { compareRoomPhotographs, type VisionComparisonResult } from '../vision/comparisonEngine';
 import { analyzeRoomPairWithGemini, getConfiguredGeminiModel } from '../vision/geminiAnalyzer';
 import { analyzeImageTrust } from '../trust/imageTrustAnalyzer';
+import { getActiveAdaptivePolicies } from '../swarm/agentSwarmEngine';
 import type {
   GeneratedFindingDraft,
   OrchestrationImageInput,
@@ -160,8 +161,12 @@ function runCaptureQualitySeat(req: OrchestrationRequest): {
   const duplicateImageIds: string[] = [];
   const seenHashes = new Set<string>();
 
+  const activePolicies = getActiveAdaptivePolicies();
   for (const img of req.currentImages) {
-    if (img.qualityStatus === 'retake_required') {
+    if (
+      img.qualityStatus === 'retake_required' ||
+      (typeof img.qualityScore === 'number' && img.qualityScore < activePolicies.captureSharpnessFloor)
+    ) {
       retakeRequiredImageIds.push(img.id);
     }
     if (img.isDuplicate || seenHashes.has(img.sha256)) {
@@ -468,8 +473,11 @@ async function runVisualAnalysisSeat(
             errors.push(`${pair.roomName}: ${msg}`);
           }
         } else {
-          // Deterministic CV-only path (used in automated offline CV tests)
-          const hasHighDiff = cvResult ? cvResult.ssimScore < 0.78 && cvResult.regions.length > 0 : false;
+          // Deterministic CV-only path (uses active Chief adaptive SSIM sensitivity threshold)
+          const activePolicies = getActiveAdaptivePolicies();
+          const hasHighDiff = cvResult
+            ? cvResult.ssimScore < activePolicies.ssimSensitivityThreshold && cvResult.regions.length > 0
+            : false;
           rawFindings.push({
             roomId: pair.roomId,
             baselineImageId: pair.baseline?.id,

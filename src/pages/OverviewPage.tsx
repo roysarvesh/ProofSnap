@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowUpRight,
   CheckCircle2,
+  Cpu,
   Download,
   FolderPlus,
   Landmark,
@@ -53,6 +54,7 @@ interface OverviewPageProps {
   onOpenRent: () => void;
   onOpenDeposits: () => void;
   onOpenCfo?: () => void;
+  onOpenSwarm?: () => void;
   onOpenClaims: () => void;
   onOpenTimeline: () => void;
   onOpenTrustAnalyzer: () => void;
@@ -137,6 +139,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
   onOpenRent,
   onOpenDeposits,
   onOpenCfo,
+  onOpenSwarm,
   onOpenClaims,
   onOpenTimeline,
   onOpenTrustAnalyzer,
@@ -662,6 +665,16 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {onOpenSwarm && (
+            <button
+              type="button"
+              onClick={onOpenSwarm}
+              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium text-[#0E0E11] bg-white border border-[#DCD7CC] hover:bg-[#F0EDE5] dark:bg-[#14141A] dark:text-[#F5F3EE] dark:border-white/15 dark:hover:bg-[#1E1E26] rounded-[9px] transition-colors whitespace-nowrap cursor-pointer"
+            >
+              <Cpu className="w-3.5 h-3.5 text-[#9A742E] dark:text-[#D6B26E]" />
+              <span>12-Agent Swarm</span>
+            </button>
+          )}
           {onOpenCfo && (
             <button
               type="button"

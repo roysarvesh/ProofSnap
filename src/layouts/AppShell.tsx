@@ -17,6 +17,7 @@ import {
   UserCircle2,
   Globe2,
   Landmark,
+  Cpu,
 } from 'lucide-react';
 import type { DemoAccountInfo, UserProfile } from '../types/domain';
 import { humanizeLabel } from '../utils/format';
@@ -38,6 +39,7 @@ export type NavSection =
   | 'trust'
   | 'reports'
   | 'annexure'
+  | 'swarm'
   | 'team'
   | 'profile'
   | 'settings';
@@ -90,6 +92,12 @@ function getStreamlinedNavItems(
         matchSections: ['reports', 'team', 'settings'],
       },
       {
+        id: 'swarm',
+        label: 'Agent Swarm',
+        icon: Cpu,
+        matchSections: ['swarm'],
+      },
+      {
         id: 'profile',
         label: 'My Profile',
         icon: UserCircle2,
@@ -118,6 +126,12 @@ function getStreamlinedNavItems(
         label: 'Rent & Deposits',
         icon: Banknote,
         matchSections: ['rent', 'deposits', 'cfo'],
+      },
+      {
+        id: 'swarm',
+        label: 'Agent Swarm',
+        icon: Cpu,
+        matchSections: ['swarm'],
       },
       {
         id: 'profile',
@@ -158,6 +172,12 @@ function getStreamlinedNavItems(
       label: 'Agentic CFO',
       icon: Landmark,
       matchSections: ['cfo'],
+    },
+    {
+      id: 'swarm',
+      label: 'Agent Swarm',
+      icon: Cpu,
+      matchSections: ['swarm'],
     },
     {
       id: 'annexure',

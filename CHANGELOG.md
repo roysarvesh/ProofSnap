@@ -3,6 +3,13 @@
 All notable production releases of **ProofSnap 2.0** are documented in this file.
 Versioning follows [Semantic Versioning](https://semver.org/).
 
+## [3.0.0] - 2026-12-25
+
+### Added
+- **12-Agent ProofSnap Swarm & Chief Rating-Driven Product Evolution Engine:** Expanded the platform with 12 specialist agents across 4 wings (Forensics & Vision, Legal & Mediation, Financial & Insurance, and Product & Chief Evolution) orchestrated server-side via Gemini Interactions API (`gemini-helium`).
+- **Live Scenario Rating Matrix & Adaptive Guardrails:** Aggregates real 1–5★ user ratings from both the Swarm Command workspace and Snap multilingual support feedback, letting the Chief Director dispatch all 12 agents against the lowest-rated scenario and activate live runtime policy upgrades (capture sharpness floor, SSIM sensitivity, AI-synthetic fraud threshold, normal-wear protection, CFO overdue lead time, and annexure TTL) stamped into the SHA-256 hash-chained audit trail.
+- **Complete GitHub & External Deployment Artifacts:** Added `.github/workflows/ci-deploy.yml` (automated lint, Vitest, Vite build, `dist/` static asset verification, artifact upload, and Docker smoke build), `docs/GITHUB_ARTIFACTS_MANIFEST.md`, `Dockerfile`, `.dockerignore`, `render.yaml`, and verified all 15 inspection/hero JPEGs, 4 Snap mascot PNGs, and `favicon.ico` in `public/` and `dist/`.
+
 ## [2.1.0] - 2026-12-23
 
 ### Added

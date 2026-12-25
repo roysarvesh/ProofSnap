@@ -1014,11 +1014,26 @@ export const SupportMascotWidget: React.FC<SupportMascotWidgetProps> = ({
                   )}
 
                   {feedbackSaved && (
-                    <div className="p-2.5 rounded-xl bg-[#ECFDF5] dark:bg-[#0D1E18] border border-[#45C494]/40 text-xs text-[#0F7652] dark:text-[#45C494] flex items-center gap-2">
-                      <CheckCircle2 className="w-4 h-4 shrink-0" />
-                      <span>
-                        Saved your {feedbackSaved.rating}/5 rating! Visible in your Profile history.
-                      </span>
+                    <div className="p-2.5 rounded-xl bg-[#ECFDF5] dark:bg-[#0D1E18] border border-[#45C494]/40 text-xs text-[#0F7652] dark:text-[#45C494] space-y-1.5">
+                      <div className="flex items-center gap-2">
+                        <CheckCircle2 className="w-4 h-4 shrink-0" />
+                        <span>
+                          Saved your {feedbackSaved.rating}/5 rating! Synced to Profile &amp; Chief&apos;s Swarm queue.
+                        </span>
+                      </div>
+                      {onNavigate && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onNavigate('swarm');
+                            handleClose();
+                          }}
+                          className="inline-flex items-center gap-1 text-[11px] font-semibold underline underline-offset-2 cursor-pointer"
+                        >
+                          <span>Open Chief&apos;s Agent Swarm</span>
+                          <ArrowRight className="w-3 h-3" />
+                        </button>
+                      )}
                     </div>
                   )}
 

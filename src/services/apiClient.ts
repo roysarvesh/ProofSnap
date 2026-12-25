@@ -6,6 +6,7 @@ import type {
   AuditLog,
   BankAccountType,
   CaptureMethod,
+  ChiefUpgradeProposal,
   Comment,
   DemoAccountInfo,
   DepositCustodyType,
@@ -21,6 +22,7 @@ import type {
   InsurancePerilType,
   PayoutAccount,
   PayoutPreferredRail,
+  ProductScenarioId,
   Property,
   PublicAnnexurePayload,
   RentPaymentRail,
@@ -28,6 +30,7 @@ import type {
   RentTransactionCategory,
   RentTransactionDirection,
   Room,
+  ScenarioRatingEntry,
   SecurityDepositLedger,
   SupportAgentReply,
   SupportCase,
@@ -35,6 +38,8 @@ import type {
   SupportFeedback,
   SupportPreferredChannel,
   SupportedCurrency,
+  SwarmDispatchResult,
+  SwarmOverviewResponse,
   UserProfile,
   VisualFinding,
 } from '../types/domain';
@@ -1324,14 +1329,88 @@ export async function askAgenticCfo(question: string): Promise<CfoAskApiResponse
   return data;
 }
 
+// ------------------------------------------------------------------
+// ProofSnap v3.0 — 12-Agent Swarm & Chief Rating-Evolution APIs
+// ------------------------------------------------------------------
+export async function fetchSwarmOverview(): Promise<SwarmOverviewResponse> {
+  const headers = await getAuthHeaders();
+  const res = await fetch('/api/v1/swarm/overview', { headers });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Unable to load Agent Swarm overview.');
+  return data;
+}
+
+export async function submitScenarioRatingApi(params: {
+  scenario: ProductScenarioId;
+  rating: 1 | 2 | 3 | 4 | 5;
+  frictionNote: string;
+}): Promise<{ entry: ScenarioRatingEntry; overview: SwarmOverviewResponse }> {
+  const headers = await getAuthHeaders();
+  const res = await fetch('/api/v1/swarm/rate-scenario', {
+    method: 'POST',
+    headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify(params),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Unable to submit scenario rating.');
+  return data;
+}
+
+export async function dispatchSwarmApi(params: {
+  scenario: ProductScenarioId;
+  fullSwarm?: boolean;
+}): Promise<{ dispatch: SwarmDispatchResult; overview: SwarmOverviewResponse }> {
+  const headers = await getAuthHeaders();
+  const res = await fetch('/api/v1/swarm/dispatch', {
+    method: 'POST',
+    headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify(params),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Unable to dispatch Agent Swarm.');
+  return data;
+}
+
+export async function runChiefEvolutionApi(params?: {
+  targetScenario?: ProductScenarioId;
+}): Promise<{ proposal: ChiefUpgradeProposal; overview: SwarmOverviewResponse }> {
+  const headers = await getAuthHeaders();
+  const res = await fetch('/api/v1/swarm/chief-evolve', {
+    method: 'POST',
+    headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify(params || {}),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Chief evolution cycle failed.');
+  return data;
+}
+
+export async function applyChiefUpgradeApi(
+  upgradeId: string,
+): Promise<{ applied: ChiefUpgradeProposal; overview: SwarmOverviewResponse }> {
+  const headers = await getAuthHeaders();
+  const res = await fetch('/api/v1/swarm/apply-upgrade', {
+    method: 'POST',
+    headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ upgradeId }),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Unable to apply Chief upgrade.');
+  return data;
+}
+
 export type {
   AgentRun,
   AgenticCfoBriefing,
   CashflowProjectionBucket,
   CfoSubAgentReport,
+  ChiefUpgradeProposal,
   CurrencyExposureRow,
   StripeProductRecommendation,
+  SwarmDispatchResult,
+  SwarmOverviewResponse,
 };
+
 
 
 
