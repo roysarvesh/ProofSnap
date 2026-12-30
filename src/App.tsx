@@ -27,8 +27,10 @@ import {
   updateInsuranceClaimFirestore,
   updateRentTransactionFirestore,
   updateSecurityDepositFirestore,
+  updateSupportCaseAdminFirestore,
   updateUserProfile,
   upsertPayoutAccountFirestore,
+  verifyPropertyFirestore,
   type WorkspaceData,
 } from './services/firestoreService';
 import {
@@ -40,6 +42,7 @@ import {
   createDemoRentTransaction,
   createDemoSession,
   createInsuranceClaim,
+  fetchAdminWorkspace,
   fetchAuditChainVerification,
   fetchDemoAccounts,
   fetchDemoWorkspace,
@@ -63,14 +66,18 @@ import {
   runSixSeatAnalysis,
   saveDemoPayoutAccount,
   sealEvidenceManifest,
+  setInMemoryAdminToken,
   setInMemoryDemoToken,
   toggleAdminDemoMode,
+  updateAdminSupportCaseStatusApi,
   updateDemoUserProfile,
   uploadClaimFnolPhoto,
   uploadInspectionPhoto,
   verifyDemoDepositPayment,
   verifyDemoRentTransaction,
+  verifyPropertyAsAdminApi,
   verifyStripeCheckoutSessionApi,
+  type AdminSessionResponse,
   type ServerHealthStatus,
 } from './services/apiClient';
 import {
@@ -105,6 +112,7 @@ import { AnnexureApiPage } from './pages/AnnexureApiPage';
 import { AnnexurePortalPage } from './pages/AnnexurePortalPage';
 import { UserProfilePage } from './pages/UserProfilePage';
 import { SwarmCommandPage } from './pages/SwarmCommandPage';
+import { AdminControlPanelPage } from './pages/AdminControlPanelPage';
 import { SupportMascotWidget } from './components/support/SupportMascotWidget';
 import {
   ComparisonsPage,
@@ -114,6 +122,7 @@ import {
 } from './pages/SecondaryPages';
 
 const EMPTY_WORKSPACE: WorkspaceData = {
+  users: [],
   properties: [],
   rooms: [],
   inspections: [],
@@ -167,10 +176,11 @@ export function App() {
   const [preferredRole, setPreferredRole] = useState<UserRole>('landlord');
   const [profile, setProfile] = useState<UserProfile | null>(null);
 
-  // Isolated Demo Mode state (in-memory only, never mixed with Firebase Auth / Firestore)
+  // Isolated Demo Mode & Master Admin ID/Password session state (in-memory tokens only)
   const [demoModeEnabled, setDemoModeEnabled] = useState(true);
   const [demoAccounts, setDemoAccounts] = useState<DemoAccountInfo[]>([]);
   const [demoAccount, setDemoAccount] = useState<DemoAccountInfo | null>(null);
+  const [adminSession, setAdminSession] = useState(false);
   const [auditVerification, setAuditVerification] = useState<AuditChainVerification | null>(null);
 
   const [workspace, setWorkspace] = useState<WorkspaceData>(EMPTY_WORKSPACE);
@@ -191,6 +201,9 @@ export function App() {
   } | null>(null);
 
   const isDemoSession = Boolean(demoAccount);
+  const isAdminSession = adminSession;
+  const usesServerWorkspace = isDemoSession || isAdminSession;
+  const isAdmin = profile?.role === 'admin' || isAdminSession;
 
   // Startup Firestore connection check, server health, and demo account directory
   useEffect(() => {
@@ -226,25 +239,58 @@ export function App() {
     }
   }, []);
 
-  const refreshWorkspace = useCallback(async (user: User) => {
+  const refreshAdminWorkspace = useCallback(async () => {
     setLoadingData(true);
     setGlobalError(null);
     try {
-      const data = await loadWorkspaceData(user.uid, user.email || '');
+      const data = await fetchAdminWorkspace();
       setWorkspace(data);
-      fetchAuditChainVerification()
-        .then((v) => setAuditVerification(v.verification))
-        .catch(() => {});
+      if (data.profile) {
+        setProfile(data.profile);
+      }
+      setAuditVerification(data.auditVerification);
     } catch (err) {
-      setGlobalError(err instanceof Error ? err.message : 'Unable to load workspace data.');
+      setGlobalError(
+        err instanceof Error ? err.message : 'Unable to load Master Admin workspace.',
+      );
     } finally {
       setLoadingData(false);
     }
   }, []);
 
+  const refreshServerWorkspace = useCallback(async () => {
+    if (adminSession) {
+      await refreshAdminWorkspace();
+    } else {
+      await refreshDemoWorkspace();
+    }
+  }, [adminSession, refreshAdminWorkspace, refreshDemoWorkspace]);
+
+  const refreshWorkspace = useCallback(
+    async (user: User, isAdminUser?: boolean) => {
+      setLoadingData(true);
+      setGlobalError(null);
+      try {
+        const effectiveAdmin = isAdminUser ?? profile?.role === 'admin';
+        const data = await loadWorkspaceData(user.uid, user.email || '', effectiveAdmin);
+        setWorkspace(data);
+        fetchAuditChainVerification()
+          .then((v) => setAuditVerification(v.verification))
+          .catch(() => {});
+      } catch (err) {
+        setGlobalError(err instanceof Error ? err.message : 'Unable to load workspace data.');
+      } finally {
+        setLoadingData(false);
+      }
+    },
+    [profile?.role],
+  );
+
   const handleDemoLogin = useCallback(
     async (uid: string) => {
       setGlobalError(null);
+      setInMemoryAdminToken(null);
+      setAdminSession(false);
       const session = await createDemoSession(uid);
       setDemoAccount(session.account);
       setProfile({
@@ -264,9 +310,27 @@ export function App() {
     [refreshDemoWorkspace],
   );
 
-  const handleExitDemoOrSignOut = async () => {
-    if (isDemoSession) {
+  const handleAdminLogin = useCallback(
+    async (session: AdminSessionResponse) => {
+      setGlobalError(null);
       setInMemoryDemoToken(null);
+      setDemoAccount(null);
+      setInMemoryAdminToken(session.token);
+      setAdminSession(true);
+      setProfile(session.profile);
+      setSelectedPropertyId(null);
+      setSelectedInspectionId(null);
+      setActiveNav('admin_panel');
+      await refreshAdminWorkspace();
+    },
+    [refreshAdminWorkspace],
+  );
+
+  const handleExitDemoOrSignOut = async () => {
+    if (isDemoSession || isAdminSession) {
+      setInMemoryAdminToken(null);
+      setInMemoryDemoToken(null);
+      setAdminSession(false);
       setDemoAccount(null);
       setProfile(null);
       setWorkspace(EMPTY_WORKSPACE);
@@ -279,12 +343,21 @@ export function App() {
     await signOutUser();
   };
 
+  // Enforce strict Admin-Only guard on Admin Control Panel & Agent Swarm views
+  useEffect(() => {
+    if (!isAdmin && (activeNav === 'swarm' || activeNav === 'admin_panel')) {
+      setActiveNav('overview');
+    }
+  }, [isAdmin, activeNav]);
+
   // Auth readiness gate
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
       setFirebaseUser(user);
       if (user) {
-        // Exit any demo session cleanly when signing into a real Firebase account
+        // Exit any demo or ID/pass admin session cleanly when signing into a Firebase account
+        setInMemoryAdminToken(null);
+        setAdminSession(false);
         setInMemoryDemoToken(null);
         setDemoAccount(null);
         if (!user.emailVerified) {
@@ -300,18 +373,22 @@ export function App() {
             preferredRole,
           });
           setProfile(userProf);
-          await refreshWorkspace(user);
+          const isFounderAdmin = userProf.role === 'admin';
+          if (isFounderAdmin) {
+            setActiveNav('admin_panel');
+          }
+          await refreshWorkspace(user, isFounderAdmin);
         } catch (err) {
           setGlobalError(err instanceof Error ? err.message : 'Account initialization failed.');
         }
-      } else if (!demoAccount) {
+      } else if (!demoAccount && !adminSession) {
         setProfile(null);
         setWorkspace(EMPTY_WORKSPACE);
       }
       setAuthReady(true);
     });
     return unsubscribe;
-  }, [preferredRole, refreshWorkspace, demoAccount]);
+  }, [preferredRole, refreshWorkspace, demoAccount, adminSession]);
 
   // Verify Stripe Checkout return URL once user or demo session is active
   useEffect(() => {
@@ -352,8 +429,8 @@ export function App() {
           });
           return;
         }
-        if (isDemoSession) {
-          await refreshDemoWorkspace();
+        if (usesServerWorkspace) {
+          await refreshServerWorkspace();
         } else if (firebaseUser) {
           if (res.targetType === 'rent') {
             await updateRentTransactionFirestore(res.targetId, {
@@ -410,7 +487,7 @@ export function App() {
     return () => {
       active = false;
     };
-  }, [profile, isDemoSession, firebaseUser, refreshDemoWorkspace, refreshWorkspace]);
+  }, [profile, usesServerWorkspace, firebaseUser, refreshServerWorkspace, refreshWorkspace]);
 
   // Public capability-token WhatsApp Verification Annexure (no standalone login required)
   if (annexureToken) {
@@ -436,7 +513,7 @@ export function App() {
     );
   }
 
-  if (!firebaseUser && !isDemoSession) {
+  if (!firebaseUser && !isDemoSession && !isAdminSession) {
     return (
       <>
         <AuthScreen
@@ -445,6 +522,7 @@ export function App() {
           demoModeEnabled={demoModeEnabled}
           demoAccounts={demoAccounts}
           onDemoLogin={handleDemoLogin}
+          onAdminLogin={handleAdminLogin}
         />
         <SupportMascotWidget
           profile={null}
@@ -455,7 +533,7 @@ export function App() {
     );
   }
 
-  if (firebaseUser && !isDemoSession && !firebaseUser.emailVerified) {
+  if (firebaseUser && !isDemoSession && !isAdminSession && !firebaseUser.emailVerified) {
     return (
       <div className="min-h-screen bg-[#F8F7F4] flex items-center justify-center p-6">
         <div className="max-w-md w-full bg-white border border-[#E6E3DC] rounded-xl p-8 space-y-4">
@@ -523,13 +601,14 @@ export function App() {
 
   const handleResetDemoData = async () => {
     await resetDemoWorkspace();
-    if (isDemoSession) {
-      await refreshDemoWorkspace();
+    if (usesServerWorkspace) {
+      await refreshServerWorkspace();
     }
   };
 
   // Breadcrumb + Primary Contextual Action
   const sectionLabels: Record<NavSection, string> = {
+    admin_panel: 'Admin Control Panel',
     overview: 'Overview',
     properties: 'Properties',
     inspections: 'Inspections',
@@ -559,7 +638,7 @@ export function App() {
   }
 
   const primaryAction =
-    !isDemoSession && (activeNav === 'overview' || activeNav === 'properties') && profile.role !== 'tenant'
+    !usesServerWorkspace && (activeNav === 'overview' || activeNav === 'properties') && profile.role !== 'tenant'
       ? {
           label: 'Register Property',
           onClick: () => {
@@ -622,6 +701,7 @@ export function App() {
       onChangeWorkspaceMode={handleWorkspaceModeChange}
       activeNav={activeNav}
       onSelectNav={(nav) => {
+        if ((nav === 'swarm' || nav === 'admin_panel') && !isAdmin) return;
         if (nav === 'claims') setWorkspaceMode('insurance');
         setActiveNav(nav);
         if (nav !== 'properties') setSelectedPropertyId(null);
@@ -707,6 +787,131 @@ export function App() {
         </div>
       ) : (
         <>
+          {activeNav === 'admin_panel' && isAdmin && (
+            <AdminControlPanelPage
+              profile={profile}
+              users={workspace.users || []}
+              properties={workspace.properties}
+              rooms={workspace.rooms}
+              inspections={workspace.inspections}
+              images={workspace.images}
+              disputes={workspace.disputes}
+              deposits={workspace.deposits}
+              rentTransactions={workspace.rentTransactions}
+              payoutAccounts={workspace.payoutAccounts}
+              insuranceClaims={workspace.insuranceClaims}
+              supportCases={workspace.supportCases}
+              auditLogs={workspace.auditLogs}
+              auditVerification={auditVerification}
+              demoModeEnabled={demoModeEnabled}
+              onVerifyProperty={async (property, payload) => {
+                if (usesServerWorkspace) {
+                  await verifyPropertyAsAdminApi(property.id, payload);
+                  await refreshServerWorkspace();
+                } else if (firebaseUser) {
+                  await verifyPropertyFirestore({
+                    property,
+                    actorUid: profile.uid,
+                    actorName: profile.displayName,
+                    ...payload,
+                  });
+                  await refreshWorkspace(firebaseUser, true);
+                }
+              }}
+              onUpdateSupportCase={async (supportCase, status, adminResolutionNote) => {
+                if (usesServerWorkspace) {
+                  await updateAdminSupportCaseStatusApi(supportCase.id, {
+                    status,
+                    adminResolutionNote,
+                  });
+                  await refreshServerWorkspace();
+                } else if (firebaseUser) {
+                  await updateSupportCaseAdminFirestore({
+                    caseId: supportCase.id,
+                    status,
+                    adminResolutionNote,
+                    resolvedByName: profile.displayName,
+                  });
+                  await refreshWorkspace(firebaseUser, true);
+                }
+              }}
+              onResolveDispute={async (property, dispute, note) => {
+                if (usesServerWorkspace) {
+                  await resolveDemoDispute(dispute.id, note);
+                  await refreshServerWorkspace();
+                } else if (firebaseUser) {
+                  await resolveDisputeRecord({
+                    property,
+                    dispute,
+                    resolvedBy: profile.uid,
+                    resolutionNote: note,
+                  });
+                  await refreshWorkspace(firebaseUser, true);
+                }
+              }}
+              onGenerateDisputePdf={
+                usesServerWorkspace
+                  ? async (dispute) => {
+                      const rpt = await generateDemoDisputePdf(dispute.id);
+                      await refreshServerWorkspace();
+                      return rpt.downloadUrl;
+                    }
+                  : undefined
+              }
+              onVerifyRentTransaction={async (tx) => {
+                if (usesServerWorkspace) {
+                  await verifyDemoRentTransaction(tx.id);
+                  await refreshServerWorkspace();
+                } else if (firebaseUser) {
+                  await updateRentTransactionFirestore(tx.id, {
+                    status: tx.direction === 'owner_to_tenant' ? 'returned' : 'verified',
+                    verifiedByUid: profile.uid,
+                    verifiedByName: profile.displayName,
+                    verifiedAt: new Date().toISOString(),
+                  });
+                  await refreshWorkspace(firebaseUser, true);
+                }
+              }}
+              onVerifyDepositPayment={async (deposit) => {
+                if (usesServerWorkspace) {
+                  await verifyDemoDepositPayment(deposit.id);
+                  await refreshServerWorkspace();
+                } else if (firebaseUser) {
+                  const next = {
+                    ...deposit,
+                    paymentVerifiedByLandlord: true,
+                    paymentVerifiedAt: new Date().toISOString(),
+                  };
+                  await updateSecurityDepositFirestore(deposit.id, {
+                    paymentVerifiedByLandlord: true,
+                    paymentVerifiedAt: next.paymentVerifiedAt,
+                    status: deriveDepositStatusClient(next),
+                  });
+                  await refreshWorkspace(firebaseUser, true);
+                }
+              }}
+              onVerifyAuditChain={async () => {
+                const res = await fetchAuditChainVerification();
+                setAuditVerification(res.verification);
+              }}
+              onToggleDemoMode={async (enabled) => {
+                const res = await toggleAdminDemoMode(enabled);
+                setDemoModeEnabled(res.demoModeEnabled);
+              }}
+              onResetDemoData={usesServerWorkspace ? handleResetDemoData : undefined}
+              onOpenProperty={openProperty}
+              onOpenInspection={openInspection}
+              onOpenRent={() => setActiveNav('rent')}
+              onOpenDeposits={() => setActiveNav('deposits')}
+              onOpenClaims={() => {
+                setWorkspaceMode('insurance');
+                setActiveNav('claims');
+              }}
+              onOpenTrust={() => setActiveNav('trust')}
+              onOpenSwarm={() => setActiveNav('swarm')}
+            />
+          )}
+
           {activeNav === 'overview' && (
             <OverviewPage
               profile={profile}
@@ -735,7 +940,7 @@ export function App() {
               onOpenRent={() => setActiveNav('rent')}
               onOpenDeposits={() => setActiveNav('deposits')}
               onOpenCfo={() => setActiveNav('cfo')}
-              onOpenSwarm={() => setActiveNav('swarm')}
+              onOpenSwarm={isAdmin ? () => setActiveNav('swarm') : undefined}
               onOpenClaims={() => setActiveNav('claims')}
               onOpenTimeline={() => setActiveNav('timeline')}
               onOpenTrustAnalyzer={() => setActiveNav('trust')}
@@ -829,8 +1034,8 @@ export function App() {
                   scope: 'full_annexure',
                   ttlDays: 90,
                 });
-                if (isDemoSession) {
-                  await refreshDemoWorkspace();
+                if (usesServerWorkspace) {
+                  await refreshServerWorkspace();
                 } else if (firebaseUser) {
                   await refreshWorkspace(firebaseUser);
                 }
@@ -867,8 +1072,8 @@ export function App() {
                   clientCapturedAt: new Date(params.file.lastModified).toISOString(),
                   existingHashes: params.existingHashes,
                 });
-                if (isDemoSession) {
-                  await refreshDemoWorkspace();
+                if (usesServerWorkspace) {
+                  await refreshServerWorkspace();
                 } else if (firebaseUser) {
                   await saveInspectionImageRecord({
                     property: params.property,
@@ -892,8 +1097,8 @@ export function App() {
                   reason: params.reason,
                   captureMethod: params.captureMethod,
                 });
-                if (isDemoSession) {
-                  await refreshDemoWorkspace();
+                if (usesServerWorkspace) {
+                  await refreshServerWorkspace();
                 } else if (firebaseUser) {
                   await saveInspectionImageRecord({
                     property: params.property,
@@ -913,14 +1118,14 @@ export function App() {
                   propertyId: params.property.id,
                   inspectionId: params.inspection.id,
                 });
-                if (isDemoSession) {
-                  await refreshDemoWorkspace();
+                if (usesServerWorkspace) {
+                  await refreshServerWorkspace();
                 }
                 return { rejected: res.rejected, message: res.message };
               }}
               onRunAnalysis={async (params) => {
                 const res = await runSixSeatAnalysis(params);
-                if (isDemoSession) {
+                if (usesServerWorkspace) {
                   setWorkspace((prev) => ({
                     ...prev,
                     findings: [
@@ -948,9 +1153,9 @@ export function App() {
                 }
               }}
               onReviewFinding={async (property, finding, status) => {
-                if (isDemoSession) {
+                if (usesServerWorkspace) {
                   await reviewDemoFinding(finding.id, status);
-                  await refreshDemoWorkspace();
+                  await refreshServerWorkspace();
                 } else if (firebaseUser) {
                   await updateFindingReviewStatus({
                     property,
@@ -962,14 +1167,14 @@ export function App() {
                 }
               }}
               onRaiseDispute={async (property, finding, reason) => {
-                if (isDemoSession) {
+                if (usesServerWorkspace) {
                   await raiseDemoDispute({
                     propertyId: property.id,
                     inspectionId: finding.inspectionId,
                     findingId: finding.id,
                     reason,
                   });
-                  await refreshDemoWorkspace();
+                  await refreshServerWorkspace();
                 } else if (firebaseUser) {
                   await raiseFindingDispute({
                     property,
@@ -982,26 +1187,26 @@ export function App() {
                 }
               }}
               onRequestManualReview={
-                isDemoSession
+                usesServerWorkspace
                   ? async (dispute) => {
                       await requestDemoDisputeManualReview(dispute.id);
-                      await refreshDemoWorkspace();
+                      await refreshServerWorkspace();
                     }
                   : undefined
               }
               onGenerateDisputePdf={
-                isDemoSession
+                usesServerWorkspace
                   ? async (dispute) => {
                       const rpt = await generateDemoDisputePdf(dispute.id);
-                      await refreshDemoWorkspace();
+                      await refreshServerWorkspace();
                       return rpt.downloadUrl;
                     }
                   : undefined
               }
               onResolveDispute={async (property, dispute, note) => {
-                if (isDemoSession) {
+                if (usesServerWorkspace) {
                   await resolveDemoDispute(dispute.id, note);
-                  await refreshDemoWorkspace();
+                  await refreshServerWorkspace();
                 } else if (firebaseUser) {
                   await resolveDisputeRecord({
                     property,
@@ -1013,14 +1218,14 @@ export function App() {
                 }
               }}
               onPostComment={async (property, inspectionId, body, findingId) => {
-                if (isDemoSession) {
+                if (usesServerWorkspace) {
                   await postDemoComment({
                     propertyId: property.id,
                     inspectionId,
                     findingId,
                     body,
                   });
-                  await refreshDemoWorkspace();
+                  await refreshServerWorkspace();
                 } else if (firebaseUser) {
                   await postInspectionComment({
                     property,
@@ -1035,7 +1240,7 @@ export function App() {
                 }
               }}
               onSignInspection={async (property, inspection, side) => {
-                if (isDemoSession || !firebaseUser) return;
+                if (usesServerWorkspace || !firebaseUser) return;
                 await signInspectionRecord({
                   property,
                   inspection,
@@ -1045,7 +1250,7 @@ export function App() {
                 await refreshWorkspace(firebaseUser);
               }}
               onFinalizeInspection={async (property, inspection, inspImages, inspFindings) => {
-                if (isDemoSession || !firebaseUser) return;
+                if (usesServerWorkspace || !firebaseUser) return;
                 const sealed = await sealEvidenceManifest({
                   propertyId: property.id,
                   inspectionId: inspection.id,
@@ -1083,7 +1288,7 @@ export function App() {
                   disputes: inspDisputes,
                   manifestSha256,
                 });
-                if (!isDemoSession && firebaseUser) {
+                if (!usesServerWorkspace && firebaseUser) {
                   await saveGeneratedReportMetadata({
                     property,
                     inspection,
@@ -1108,8 +1313,8 @@ export function App() {
                   scope: 'full_annexure',
                   ttlDays: 90,
                 });
-                if (isDemoSession) {
-                  await refreshDemoWorkspace();
+                if (usesServerWorkspace) {
+                  await refreshServerWorkspace();
                 } else if (firebaseUser) {
                   await refreshWorkspace(firebaseUser);
                 }
@@ -1126,9 +1331,9 @@ export function App() {
               rentTransactions={workspace.rentTransactions}
               isDemoSession={isDemoSession}
               onSavePayoutAccount={async (params) => {
-                if (isDemoSession) {
+                if (usesServerWorkspace) {
                   await saveDemoPayoutAccount(params);
-                  await refreshDemoWorkspace();
+                  await refreshServerWorkspace();
                 } else if (firebaseUser) {
                   const property = workspace.properties.find((p) => p.id === params.propertyId);
                   if (!property) throw new Error('Property not found.');
@@ -1152,9 +1357,9 @@ export function App() {
                 }
               }}
               onCreateTransaction={async (params) => {
-                if (isDemoSession) {
+                if (usesServerWorkspace) {
                   await createDemoRentTransaction(params);
-                  await refreshDemoWorkspace();
+                  await refreshServerWorkspace();
                 } else if (firebaseUser) {
                   const property = workspace.properties.find((p) => p.id === params.propertyId);
                   if (!property) throw new Error('Property not found.');
@@ -1178,9 +1383,9 @@ export function App() {
                 }
               }}
               onPayRent={async (txId, params) => {
-                if (isDemoSession) {
+                if (usesServerWorkspace) {
                   await payDemoRentTransaction(txId, params);
-                  await refreshDemoWorkspace();
+                  await refreshServerWorkspace();
                 } else if (firebaseUser) {
                   const nowIso = new Date().toISOString();
                   const isOwner =
@@ -1202,9 +1407,9 @@ export function App() {
                 }
               }}
               onVerifyTransaction={async (txId) => {
-                if (isDemoSession) {
+                if (usesServerWorkspace) {
                   await verifyDemoRentTransaction(txId);
-                  await refreshDemoWorkspace();
+                  await refreshServerWorkspace();
                 } else if (firebaseUser) {
                   const existing = workspace.rentTransactions.find((t) => t.id === txId);
                   if (!existing) throw new Error('Transaction not found.');
@@ -1219,8 +1424,8 @@ export function App() {
                 }
               }}
               onGatewayPaymentComplete={async (tx, receipt) => {
-                if (isDemoSession) {
-                  await refreshDemoWorkspace();
+                if (usesServerWorkspace) {
+                  await refreshServerWorkspace();
                 } else if (firebaseUser) {
                   await updateRentTransactionFirestore(tx.id, {
                     amountPaid: tx.amountDue + tx.lateFee,
@@ -1250,9 +1455,9 @@ export function App() {
               findings={workspace.findings}
               isDemoSession={isDemoSession}
               onCreateDemand={async (params) => {
-                if (isDemoSession) {
+                if (usesServerWorkspace) {
                   await createDemoDepositDemand(params);
-                  await refreshDemoWorkspace();
+                  await refreshServerWorkspace();
                 } else if (firebaseUser) {
                   const property = workspace.properties.find((p) => p.id === params.propertyId);
                   if (!property) throw new Error('Property not found.');
@@ -1266,9 +1471,9 @@ export function App() {
                 }
               }}
               onRecordPayment={async (depositId, params) => {
-                if (isDemoSession) {
+                if (usesServerWorkspace) {
                   await recordDemoDepositPayment(depositId, params);
-                  await refreshDemoWorkspace();
+                  await refreshServerWorkspace();
                 } else if (firebaseUser) {
                   const existing = workspace.deposits.find((d) => d.id === depositId);
                   if (!existing) throw new Error('Deposit record not found.');
@@ -1300,9 +1505,9 @@ export function App() {
                 }
               }}
               onVerifyPayment={async (depositId) => {
-                if (isDemoSession) {
+                if (usesServerWorkspace) {
                   await verifyDemoDepositPayment(depositId);
-                  await refreshDemoWorkspace();
+                  await refreshServerWorkspace();
                 } else if (firebaseUser) {
                   const existing = workspace.deposits.find((d) => d.id === depositId);
                   if (!existing) throw new Error('Deposit record not found.');
@@ -1322,9 +1527,9 @@ export function App() {
                 }
               }}
               onAddDeduction={async (depositId, params) => {
-                if (isDemoSession) {
+                if (usesServerWorkspace) {
                   await addDemoDepositDeduction(depositId, params);
-                  await refreshDemoWorkspace();
+                  await refreshServerWorkspace();
                 } else if (firebaseUser) {
                   const existing = workspace.deposits.find((d) => d.id === depositId);
                   if (!existing) throw new Error('Deposit record not found.');
@@ -1352,9 +1557,9 @@ export function App() {
                 }
               }}
               onReviewDeduction={async (depositId, deductionId, params) => {
-                if (isDemoSession) {
+                if (usesServerWorkspace) {
                   await reviewDemoDepositDeduction(depositId, deductionId, params);
-                  await refreshDemoWorkspace();
+                  await refreshServerWorkspace();
                 } else if (firebaseUser) {
                   const existing = workspace.deposits.find((d) => d.id === depositId);
                   if (!existing) throw new Error('Deposit record not found.');
@@ -1379,9 +1584,9 @@ export function App() {
                 }
               }}
               onRecordRefund={async (depositId, params) => {
-                if (isDemoSession) {
+                if (usesServerWorkspace) {
                   await recordDemoDepositRefund(depositId, params);
-                  await refreshDemoWorkspace();
+                  await refreshServerWorkspace();
                 } else if (firebaseUser) {
                   const existing = workspace.deposits.find((d) => d.id === depositId);
                   if (!existing) throw new Error('Deposit record not found.');
@@ -1410,9 +1615,9 @@ export function App() {
                 }
               }}
               onAcknowledgeRefund={async (depositId) => {
-                if (isDemoSession) {
+                if (usesServerWorkspace) {
                   await acknowledgeDemoDepositRefund(depositId);
-                  await refreshDemoWorkspace();
+                  await refreshServerWorkspace();
                 } else if (firebaseUser) {
                   const now = new Date().toISOString();
                   await updateSecurityDepositFirestore(depositId, {
@@ -1434,16 +1639,16 @@ export function App() {
                   scope: 'full_annexure',
                   ttlDays: 90,
                 });
-                if (isDemoSession) {
-                  await refreshDemoWorkspace();
+                if (usesServerWorkspace) {
+                  await refreshServerWorkspace();
                 } else if (firebaseUser) {
                   await refreshWorkspace(firebaseUser);
                 }
                 return link;
               }}
               onGatewayPaymentComplete={async (deposit, receipt) => {
-                if (isDemoSession) {
-                  await refreshDemoWorkspace();
+                if (usesServerWorkspace) {
+                  await refreshServerWorkspace();
                 } else if (firebaseUser) {
                   const balance = Math.max(1, deposit.demandedAmount - deposit.paidAmount);
                   const updated: SecurityDepositLedger = {
@@ -1490,9 +1695,9 @@ export function App() {
               claims={workspace.insuranceClaims}
               isDemoSession={isDemoSession}
               onCreateClaim={async (params) => {
-                if (isDemoSession) {
+                if (usesServerWorkspace) {
                   const created = await createInsuranceClaim(params);
-                  await refreshDemoWorkspace();
+                  await refreshServerWorkspace();
                   return created;
                 }
                 const property = workspace.properties.find((p) => p.id === params.propertyId);
@@ -1515,9 +1720,9 @@ export function App() {
                 return created;
               }}
               onReverifyClaim={async (claimId) => {
-                if (isDemoSession) {
+                if (usesServerWorkspace) {
                   const updated = await reverifyInsuranceClaim(claimId);
-                  await refreshDemoWorkspace();
+                  await refreshServerWorkspace();
                   return updated;
                 }
                 const existing = workspace.insuranceClaims.find((c) => c.id === claimId);
@@ -1525,9 +1730,9 @@ export function App() {
                 return existing;
               }}
               onUploadFnolPhoto={async (claimId, file, captureMethod) => {
-                if (isDemoSession) {
+                if (usesServerWorkspace) {
                   const res = await uploadClaimFnolPhoto(claimId, file, captureMethod);
-                  await refreshDemoWorkspace();
+                  await refreshServerWorkspace();
                   return res.claim;
                 }
                 if (!firebaseUser) throw new Error('Sign in required.');
@@ -1555,9 +1760,9 @@ export function App() {
                 return { ...existing, fnolImageId: uploaded.id, fnolImageUrl: uploaded.fileUrl };
               }}
               onRecordDecision={async (claimId, params) => {
-                if (isDemoSession) {
+                if (usesServerWorkspace) {
                   const updated = await recordInsuranceClaimDecision(claimId, params);
-                  await refreshDemoWorkspace();
+                  await refreshServerWorkspace();
                   return updated;
                 }
                 if (!firebaseUser) throw new Error('Sign in required.');
@@ -1605,7 +1810,7 @@ export function App() {
               comments={workspace.comments}
               onOpenInspection={openInspection}
               onStartFollowupComparison={
-                !isDemoSession && firebaseUser
+                !usesServerWorkspace && firebaseUser
                   ? async (property: Property, baseline: Inspection) => {
                       const created = await createInspectionRecord({
                         property,
@@ -1633,9 +1838,9 @@ export function App() {
                 finding: VisualFinding,
                 status: 'accepted' | 'disputed' | 'resolved',
               ) => {
-                if (isDemoSession) {
+                if (usesServerWorkspace) {
                   await reviewDemoFinding(finding.id, status);
-                  await refreshDemoWorkspace();
+                  await refreshServerWorkspace();
                 } else if (firebaseUser) {
                   await updateFindingReviewStatus({
                     property,
@@ -1670,8 +1875,8 @@ export function App() {
               isDemoSession={isDemoSession}
               onCreateAnnexure={async (params) => {
                 const link = await createAnnexureLink(params);
-                if (isDemoSession) {
-                  await refreshDemoWorkspace();
+                if (usesServerWorkspace) {
+                  await refreshServerWorkspace();
                 } else if (firebaseUser) {
                   await refreshWorkspace(firebaseUser);
                 }
@@ -1679,8 +1884,8 @@ export function App() {
               }}
               onRevokeAnnexure={async (annexureId) => {
                 await revokeAnnexureLink(annexureId);
-                if (isDemoSession) {
-                  await refreshDemoWorkspace();
+                if (usesServerWorkspace) {
+                  await refreshServerWorkspace();
                 } else if (firebaseUser) {
                   await refreshWorkspace(firebaseUser);
                 }
@@ -1688,7 +1893,7 @@ export function App() {
             />
           )}
 
-          {activeNav === 'swarm' && (
+          {activeNav === 'swarm' && isAdmin && (
             <SwarmCommandPage
               profile={profile}
               isDemoSession={isDemoSession}
@@ -1697,8 +1902,8 @@ export function App() {
                 setActiveNav(sec);
               }}
               onUpgradeApplied={async () => {
-                if (isDemoSession) {
-                  await refreshDemoWorkspace();
+                if (usesServerWorkspace) {
+                  await refreshServerWorkspace();
                 } else if (firebaseUser) {
                   await refreshWorkspace(firebaseUser);
                 }
@@ -1715,7 +1920,7 @@ export function App() {
               agentRuns={workspace.agentRuns}
               isDemoSession={isDemoSession}
               onInviteTenant={async (property, email) => {
-                if (isDemoSession || !firebaseUser) return;
+                if (usesServerWorkspace || !firebaseUser) return;
                 await inviteTenantToProperty(property, email, profile.uid);
                 await refreshWorkspace(firebaseUser);
               }}
@@ -1735,7 +1940,7 @@ export function App() {
               supportFeedback={workspace.supportFeedback}
               isDemoSession={isDemoSession}
               onSaveProfile={async (updates) => {
-                if (isDemoSession) {
+                if (usesServerWorkspace) {
                   const res = await updateDemoUserProfile({
                     displayName: updates.displayName,
                     organization: updates.organization,
@@ -1747,7 +1952,7 @@ export function App() {
                     supportChannelPreference: updates.supportChannelPreference,
                   });
                   setProfile(res.profile);
-                  await refreshDemoWorkspace();
+                  await refreshServerWorkspace();
                 } else {
                   await updateUserProfile(profile.uid, updates);
                   setProfile((prev) =>
@@ -1785,8 +1990,26 @@ export function App() {
               onResetDemoData={handleResetDemoData}
               onSaveProfile={async (updates) => {
                 if (isDemoSession) return;
+                if (isAdminSession) {
+                  const res = await updateDemoUserProfile({
+                    displayName: updates.displayName,
+                    organization: updates.organization,
+                  });
+                  setProfile(res.profile);
+                  await refreshServerWorkspace();
+                  return;
+                }
                 await updateUserProfile(profile.uid, updates);
-                setProfile((prev) => (prev ? { ...prev, ...updates } : prev));
+                setProfile((prev) =>
+                  prev
+                    ? {
+                        ...prev,
+                        displayName: updates.displayName,
+                        organization: updates.organization,
+                        role: prev.role === 'admin' ? 'admin' : updates.role,
+                      }
+                    : prev,
+                );
               }}
             />
           )}
@@ -1795,30 +2018,31 @@ export function App() {
     </AppShell>
     <SupportMascotWidget
       profile={profile}
-      isDemoSession={isDemoSession}
+      isDemoSession={usesServerWorkspace}
       activePage={activeNav}
       externalOpenSignal={supportOpenSignal}
       onNavigate={(target) => {
+        if (target === 'swarm' && !isAdmin) return;
         setActiveNav(target);
         if (target !== 'properties') setSelectedPropertyId(null);
         if (target !== 'inspections') setSelectedInspectionId(null);
       }}
       onCaseRegistered={async () => {
-        if (isDemoSession) {
-          await refreshDemoWorkspace();
+        if (usesServerWorkspace) {
+          await refreshServerWorkspace();
         } else if (firebaseUser) {
           await refreshWorkspace(firebaseUser);
         }
       }}
       onFeedbackSubmitted={async () => {
-        if (isDemoSession) {
-          await refreshDemoWorkspace();
+        if (usesServerWorkspace) {
+          await refreshServerWorkspace();
         } else if (firebaseUser) {
           await refreshWorkspace(firebaseUser);
         }
       }}
       onCreateProductionCase={
-        !isDemoSession
+        !usesServerWorkspace
           ? async (params) =>
               createSupportCaseFirestore({
                 userId: profile.uid,
@@ -1827,7 +2051,7 @@ export function App() {
           : undefined
       }
       onCreateProductionFeedback={
-        !isDemoSession
+        !usesServerWorkspace
           ? async (params) =>
               createSupportFeedbackFirestore({
                 userId: profile.uid,

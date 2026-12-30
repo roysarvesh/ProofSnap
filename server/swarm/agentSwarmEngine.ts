@@ -12,6 +12,7 @@ import {
   type ChiefUpgradeCampaign,
   type ChiefUpgradeProposal,
   type ProductScenarioId,
+  type RoundtableTurn,
   type ScenarioRatingAggregate,
   type ScenarioRatingEntry,
   type SupportCategoryId,
@@ -26,7 +27,7 @@ import { ensureDemoDatasetLoaded, persistDemoStore } from '../demo/demoSeedEngin
 import { createHashChainedEvent } from '../trust/auditChain';
 import { getConfiguredGeminiModel } from '../vision/geminiAnalyzer';
 
-export const RELEASE_VERSION = '3.0.0';
+export const RELEASE_VERSION = '3.1.0';
 
 export const SCENARIO_CATALOG: Array<{
   id: ProductScenarioId;
@@ -93,6 +94,7 @@ interface SwarmPersistedState {
   activePolicies: AdaptivePolicyConfig;
   upgradeHistory: ChiefUpgradeProposal[];
   recentDispatches: SwarmDispatchResult[];
+  roundtableTurns: RoundtableTurn[];
   agentLastRuns: Partial<Record<SwarmAgentId, { at: string; verdict: string; confidence: number; status: 'active' | 'dispatched' | 'upgraded' }>>;
   patchCounter: number;
   campaign: ChiefUpgradeCampaign;
@@ -280,6 +282,7 @@ function loadSwarmState(): SwarmPersistedState {
         activePolicies: { ...DEFAULT_POLICIES, ...(parsed.activePolicies || {}) },
         upgradeHistory: Array.isArray(parsed.upgradeHistory) ? parsed.upgradeHistory : [],
         recentDispatches: Array.isArray(parsed.recentDispatches) ? parsed.recentDispatches : [],
+        roundtableTurns: Array.isArray(parsed.roundtableTurns) ? parsed.roundtableTurns : [],
         agentLastRuns: parsed.agentLastRuns || {},
         patchCounter: typeof parsed.patchCounter === 'number' ? parsed.patchCounter : 0,
         campaign: normalizeCampaign(
@@ -296,6 +299,7 @@ function loadSwarmState(): SwarmPersistedState {
     activePolicies: { ...DEFAULT_POLICIES },
     upgradeHistory: [],
     recentDispatches: [],
+    roundtableTurns: [],
     agentLastRuns: {},
     patchCounter: 0,
     campaign: createDefaultCampaign(),
@@ -918,6 +922,7 @@ export async function getSwarmOverview(): Promise<SwarmOverviewResponse> {
     activePolicies: { ...state.activePolicies },
     upgradeHistory: state.upgradeHistory.slice(0, 20),
     recentDispatches: state.recentDispatches.slice(0, 12),
+    roundtableTurns: state.roundtableTurns.slice(0, 25),
     campaign: { ...state.campaign },
     stats: {
       totalAgents: agents.length,
@@ -1336,4 +1341,286 @@ export function startChiefCampaignScheduler(): void {
     schedulerInterval.unref();
   }
 }
+
+const ROUNDTABLE_SCHEMA = {
+  type: 'object',
+  properties: {
+    userSpeaker: { type: 'string' },
+    userRole: { type: 'string' },
+    userRating: { type: 'number' },
+    userMessage: { type: 'string' },
+    userPainPoint: { type: 'string' },
+    pmScorecardRating: { type: 'number' },
+    pmCritique: { type: 'string' },
+    pmAcceptanceCriteria: {
+      type: 'array',
+      items: { type: 'string' },
+    },
+    chiefDecision: { type: 'string' },
+    chiefNextFocus: { type: 'string' },
+  },
+  required: [
+    'userSpeaker',
+    'userRole',
+    'userRating',
+    'userMessage',
+    'userPainPoint',
+    'pmScorecardRating',
+    'pmCritique',
+    'pmAcceptanceCriteria',
+    'chiefDecision',
+    'chiefNextFocus',
+  ],
+};
+
+function inferScenarioFromPrompt(promptText?: string): ProductScenarioId | undefined {
+  if (!promptText) return undefined;
+  const t = promptText.toLowerCase();
+  if (/(deposit|deduction|refund|escrow|wear)/.test(t)) return 'deposits';
+  if (/(insurance|fnol|claim|siu|fraud|policy)/.test(t)) return 'insurance_fnol';
+  if (/(rent|stripe|cfo|payout|upi|card|currency|fx|payment)/.test(t)) return 'rent_payouts';
+  if (/(whatsapp|annexure|link|share|ttl)/.test(t)) return 'annexure_portal';
+  if (/(timeline|pdf|hash|chain|audit|report|exif|c2pa|tamper)/.test(t)) return 'evidence_timeline';
+  if (/(snap|support|mascot|language|hindi|spanish|case id|profile)/.test(t)) return 'support_ux';
+  if (/(inspect|photo|blur|ssim|heatmap|move-in|move-out|room|camera)/.test(t)) return 'inspections';
+  return undefined;
+}
+
+export async function runChiefPmUserRoundtableTurn(input: {
+  userPrompt?: string;
+  targetScenario?: ProductScenarioId;
+  autoApply?: boolean;
+  actorUid?: string;
+  actorName?: string;
+  actorRole?: string;
+}): Promise<{ turn: RoundtableTurn; overview: SwarmOverviewResponse }> {
+  const state = loadSwarmState();
+  const currentOverview = await getSwarmOverview();
+
+  const inferred = input.targetScenario || inferScenarioFromPrompt(input.userPrompt);
+  const sortedByUrgency = [...currentOverview.scenarioRatings].sort(
+    (a, b) => a.averageRating - b.averageRating,
+  );
+  const lastScenario = state.roundtableTurns[0]?.scenario;
+  const targetAggregate = inferred
+    ? currentOverview.scenarioRatings.find((s) => s.scenario === inferred) || sortedByUrgency[0]
+    : sortedByUrgency.find((s) => s.scenario !== lastScenario) || sortedByUrgency[0];
+
+  // 1. Run Chief's 12-agent evolution cycle for this scenario and optionally apply live
+  const evolved = await runChiefEvolutionCycle({ targetScenario: targetAggregate.scenario });
+  let finalProposal = evolved.proposal;
+  const shouldAutoApply = input.autoApply !== false;
+  if (shouldAutoApply) {
+    const applied = await applyChiefUpgradeProposal({
+      upgradeId: evolved.proposal.id,
+      actorUid: input.actorUid || 'chief_roundtable',
+      actorName: input.actorName || 'Chief Roundtable Director',
+      actorRole: input.actorRole || 'admin',
+    });
+    finalProposal = applied.applied;
+  }
+
+  // 2. Build deterministic grounded dialogue first (zero fabricated Gemini output if key absent)
+  const roundNumber = (state.roundtableTurns[0]?.roundNumber ?? 0) + 1;
+  const personas: Array<{ speaker: string; role: string }> = [
+    { speaker: 'Arjun Verma', role: 'Tenant (Mumbai)' },
+    { speaker: 'Ananya Mehta', role: 'Overseas Landlord (London → India)' },
+    { speaker: 'Rahul Sharma', role: 'Portfolio Property Manager' },
+    { speaker: 'Priya Kapoor', role: 'Tenant (Bengaluru)' },
+  ];
+  const persona = personas[(roundNumber - 1) % personas.length];
+  const clampedUserRating = Math.max(
+    1,
+    Math.min(5, Math.round(targetAggregate.averageRating)),
+  ) as 1 | 2 | 3 | 4 | 5;
+  const pmRating = Math.max(
+    1,
+    Math.min(5, Math.min(5, clampedUserRating + (shouldAutoApply ? 1 : 0))),
+  ) as 1 | 2 | 3 | 4 | 5;
+
+  const latestFriction =
+    input.userPrompt?.trim() ||
+    targetAggregate.recentNotes[0]?.frictionNote ||
+    `We need stronger verification clarity and faster turnaround in ${targetAggregate.label}.`;
+
+  let userVoice: RoundtableTurn['userVoice'] = {
+    speaker: input.userPrompt?.trim() ? input.actorName || persona.speaker : persona.speaker,
+    role: input.userPrompt?.trim() ? `${input.actorRole || 'User'} (Live Input)` : persona.role,
+    rating: clampedUserRating,
+    message: input.userPrompt?.trim()
+      ? `"${input.userPrompt.trim()}" — Currently rating ${targetAggregate.label} at ${clampedUserRating}/5 until this is tightened.`
+      : `In ${targetAggregate.label}, my biggest ask right now is: ${latestFriction} (Current experience: ${clampedUserRating}/5).`,
+    painPoint: latestFriction,
+  };
+
+  let productManager: RoundtableTurn['productManager'] = {
+    speaker: 'Maya Lin',
+    role: 'Principal Product Manager',
+    scorecardRating: pmRating,
+    critique: `Hearing ${userVoice.speaker} loud and clear. ${targetAggregate.label} sits at ${targetAggregate.averageRating.toFixed(2)}/5 (${targetAggregate.priorityBand.toUpperCase()} priority). To raise user trust without slowing down mobile or cross-border workflows, we must enforce measurable runtime guardrails and surface transparent evidence receipts.`,
+    acceptanceCriteria: [
+      ...finalProposal.policyPatchSummary,
+      'Log every policy change with an immutable SHA-256 hash in the audit ledger.',
+    ].slice(0, 3),
+  };
+
+  let chiefDirector: RoundtableTurn['chiefDirector'] = {
+    speaker: 'Chief Evolution Director',
+    role: '12-Agent Swarm Orchestrator',
+    decision: shouldAutoApply
+      ? `Agreed, Maya & ${userVoice.speaker}. I dispatched all 12 specialist agents, compiled ${finalProposal.versionTag}, and activated the upgraded guardrails live across ProofSnap.`
+      : `Compiled ${finalProposal.versionTag} across all 12 specialist agents based on your feedback; awaiting one-click live activation.`,
+    shippedVersion: finalProposal.versionTag,
+    appliedLive: shouldAutoApply,
+    policyChanges: finalProposal.policyPatchSummary,
+    auditHash: finalProposal.auditHash,
+    nextFocus:
+      sortedByUrgency.find((s) => s.scenario !== targetAggregate.scenario)?.label ||
+      'Continuous cross-scenario hardening',
+  };
+
+  let modelUsed = finalProposal.modelUsed;
+  let geminiStatus: 'live_gemini' | 'deterministic_only' = 'deterministic_only';
+  let geminiError: string | undefined;
+
+  // 3. Enhance the live Chief x PM x User dialogue via server-side Gemini Interactions API when configured
+  const ai = getSwarmGeminiClient();
+  const configuredModel = getConfiguredGeminiModel();
+  if (!ai) {
+    geminiError =
+      'GEMINI_API_KEY is not configured in server secrets; displaying verified deterministic Chief × PM × User dialogue.';
+  } else {
+    try {
+      const prompt = `Simulate Round #${roundNumber} of ProofSnap's live Product Upgrade Roundtable between a real User, a Principal Product Manager, and the Chief Evolution Director.
+Scenario Under Review: ${targetAggregate.label} (${targetAggregate.scenario})
+Live Scenario Average Rating: ${targetAggregate.averageRating}/5 (${targetAggregate.ratingCount} ratings)
+${input.userPrompt?.trim() ? `Direct Live Message from Human Owner/User: "${input.userPrompt.trim()}"` : `Latest User Friction Note: "${latestFriction}"`}
+Upgrade Package Just Shipped by Chief (${finalProposal.versionTag}, appliedLive=${shouldAutoApply}):
+${finalProposal.policyPatchSummary.map((p) => `- ${p}`).join('\n')}
+
+Write concise, sharp, realistic dialogue where:
+1) The User speaks naturally about their concrete experience and gives a realistic 1-5 star rating.
+2) The Product Manager responds directly to the User with a sharp PM critique, 1-5 scorecard rating, and 2-3 testable acceptance criteria.
+3) The Chief Evolution Director responds directly to BOTH the User and PM, confirms shipping ${finalProposal.versionTag}, and states what scenario they will inspect next.`;
+
+      const interaction = await Promise.race([
+        ai.interactions.create({
+          model: configuredModel,
+          input: prompt,
+          system_instruction:
+            'You orchestrate a grounded, concise product-engineering roundtable between a User, a Principal PM, and the Chief Evolution Director for ProofSnap. Output strict JSON only.',
+          generation_config: { thinking_level: 'low' },
+          response_format: {
+            type: 'text',
+            mime_type: 'application/json',
+            schema: ROUNDTABLE_SCHEMA,
+          },
+          store: false,
+        }),
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error('Gemini roundtable dialogue timed out after 25s.')), 25000),
+        ),
+      ]);
+
+      const raw = interaction.output_text?.trim();
+      if (!raw) throw new Error('Empty roundtable response received from Gemini.');
+      const parsed = JSON.parse(raw) as {
+        userSpeaker: string;
+        userRole: string;
+        userRating: number;
+        userMessage: string;
+        userPainPoint: string;
+        pmScorecardRating: number;
+        pmCritique: string;
+        pmAcceptanceCriteria: string[];
+        chiefDecision: string;
+        chiefNextFocus: string;
+      };
+
+      const clampStar = (n: number): 1 | 2 | 3 | 4 | 5 =>
+        Math.max(1, Math.min(5, Math.round(n || 4))) as 1 | 2 | 3 | 4 | 5;
+
+      userVoice = {
+        speaker: input.userPrompt?.trim()
+          ? input.actorName || parsed.userSpeaker || userVoice.speaker
+          : parsed.userSpeaker || userVoice.speaker,
+        role: input.userPrompt?.trim()
+          ? `${input.actorRole || 'User'} (Live Input)`
+          : parsed.userRole || userVoice.role,
+        rating: clampStar(parsed.userRating),
+        message: parsed.userMessage?.trim() || userVoice.message,
+        painPoint: parsed.userPainPoint?.trim() || userVoice.painPoint,
+      };
+      productManager = {
+        speaker: 'Maya Lin',
+        role: 'Principal Product Manager',
+        scorecardRating: clampStar(parsed.pmScorecardRating),
+        critique: parsed.pmCritique?.trim() || productManager.critique,
+        acceptanceCriteria:
+          Array.isArray(parsed.pmAcceptanceCriteria) && parsed.pmAcceptanceCriteria.length > 0
+            ? parsed.pmAcceptanceCriteria.slice(0, 3)
+            : productManager.acceptanceCriteria,
+      };
+      chiefDirector = {
+        ...chiefDirector,
+        decision: parsed.chiefDecision?.trim() || chiefDirector.decision,
+        nextFocus: parsed.chiefNextFocus?.trim() || chiefDirector.nextFocus,
+      };
+      modelUsed = configuredModel;
+      geminiStatus = 'live_gemini';
+      geminiError = undefined;
+    } catch (err) {
+      modelUsed = configuredModel;
+      geminiStatus = 'deterministic_only';
+      geminiError = err instanceof Error ? err.message : 'Gemini roundtable synthesis failed.';
+    }
+  }
+
+  const nowIso = new Date().toISOString();
+  const turn: RoundtableTurn = {
+    id: `rt_${crypto.randomBytes(5).toString('hex')}`,
+    roundNumber,
+    createdAt: nowIso,
+    scenario: targetAggregate.scenario,
+    scenarioLabel: targetAggregate.label,
+    userInterjection: input.userPrompt?.trim() || undefined,
+    userVoice,
+    productManager,
+    chiefDirector,
+    modelUsed,
+    geminiStatus,
+    geminiError,
+  };
+
+  // Persist the roundtable turn AND feed the post-upgrade rating into the live rating matrix + campaign stats
+  const latestState = loadSwarmState();
+  latestState.roundtableTurns = [turn, ...latestState.roundtableTurns].slice(0, 30);
+  if (input.userPrompt?.trim()) {
+    latestState.ratings = [
+      {
+        id: `rat_${crypto.randomBytes(5).toString('hex')}`,
+        scenario: targetAggregate.scenario,
+        rating: userVoice.rating,
+        reviewerName: userVoice.speaker,
+        reviewerRole: userVoice.role,
+        frictionNote: input.userPrompt.trim(),
+        source: 'swarm_command' as const,
+        createdAt: nowIso,
+      },
+      ...latestState.ratings,
+    ].slice(0, 200);
+  }
+  latestState.campaign = normalizeCampaign({
+    ...latestState.campaign,
+    cyclesCompleted: latestState.campaign.cyclesCompleted + 1,
+    lastCycleAt: nowIso,
+    lastTargetScenario: targetAggregate.scenario,
+    lastAppliedVersion: finalProposal.versionTag,
+  });
+  saveSwarmState(latestState);
+
+  const overview = await getSwarmOverview();
+  return { turn, overview };
+}
+
 

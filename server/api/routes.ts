@@ -4,6 +4,9 @@ import express from 'express';
 import multer from 'multer';
 import { z } from 'zod';
 import {
+  canAccessWorkspaceProperty,
+  isAdminAuthUser,
+  isWorkspaceStoreUser,
   requireAdminFirebaseAuth,
   requireAuthOrDemo,
   requireFirebaseAuth,
@@ -62,6 +65,7 @@ import { registerPaymentGatewayRoutes } from './paymentGatewayRoutes';
 import { registerSupportRoutes } from './supportRoutes';
 import { registerCfoRoutes } from './cfoRoutes';
 import { registerSwarmRoutes } from './swarmRoutes';
+import { registerAdminAuthRoutes } from './adminAuthRoutes';
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -133,10 +137,10 @@ export function createApiRouter(): express.Router {
     res.json({ demoModeEnabled: enabled });
   });
 
-  // Safe Demo Mode dataset reset (allowed for real admin or Demo Property Manager)
+  // Safe Demo Mode dataset reset (allowed for Master Admin or Demo Property Manager)
   router.post('/demo/reset', requireAuthOrDemo, async (req, res) => {
     const isAllowed =
-      (!req.authUser?.isDemo && req.authUser?.email.toLowerCase() === 'sarveshkumarroy007@gmail.com') ||
+      isAdminAuthUser(req.authUser) ||
       (req.authUser?.isDemo && req.authUser?.role === 'property_manager');
     if (!isAllowed) {
       res.status(403).json({ error: 'Only an Administrator or Demo Property Manager can reset demo data.' });
@@ -319,11 +323,11 @@ export function createApiRouter(): express.Router {
       const ext = req.file.mimetype === 'image/png' ? 'png' : 'jpg';
       const serverUploadedAt = new Date().toISOString();
 
-      // Isolated storage for Demo Mode vs Production uploads
-      if (req.authUser?.isDemo) {
+      // Isolated storage for Demo/Admin workspace vs Production uploads
+      if (isWorkspaceStoreUser(req.authUser)) {
         const state = await ensureDemoDatasetLoaded();
         const property = state.properties.find((p) => p.id === meta.propertyId);
-        if (!property || !property.participantIds.includes(req.authUser.uid)) {
+        if (!property || !canAccessWorkspaceProperty(property, req.authUser)) {
           createHashChainedEvent(state.auditLogs, {
             propertyId: meta.propertyId,
             inspectionId: meta.inspectionId,
@@ -515,7 +519,7 @@ export function createApiRouter(): express.Router {
         const newImageId = `img_v_${crypto.randomBytes(5).toString('hex')}`;
         const ext = req.file.mimetype === 'image/png' ? 'png' : 'jpg';
 
-        if (req.authUser?.isDemo) {
+        if (isWorkspaceStoreUser(req.authUser)) {
           const state = await ensureDemoDatasetLoaded();
           const original = state.images.find((im) => im.id === originalImageId);
           if (!original) {
@@ -523,7 +527,7 @@ export function createApiRouter(): express.Router {
             return;
           }
           const property = state.properties.find((p) => p.id === original.propertyId);
-          if (!property || !property.participantIds.includes(req.authUser.uid)) {
+          if (!property || !canAccessWorkspaceProperty(property, req.authUser)) {
             res.status(403).json({ error: 'Access denied for this property.' });
             return;
           }
@@ -814,18 +818,18 @@ export function createApiRouter(): express.Router {
   // DEMO WORKSPACE AUTHORIZED READ & COLLABORATION ROUTES
   // ------------------------------------------------------------------
   router.get('/demo/workspace', requireAuthOrDemo, async (req, res) => {
-    if (!req.authUser?.isDemo) {
-      res.status(403).json({ error: 'Demo workspace endpoint requires an active Demo Mode session.' });
+    if (!isWorkspaceStoreUser(req.authUser)) {
+      res.status(403).json({ error: 'Workspace endpoint requires an active Admin or Demo Mode session.' });
       return;
     }
     const state = await ensureDemoDatasetLoaded();
-    res.json(filterDemoWorkspaceForUser(state, req.authUser.uid));
+    res.json(filterDemoWorkspaceForUser(state, req.authUser!.uid, isAdminAuthUser(req.authUser)));
   });
 
   // Strict per-property access check (returns 403 + logs audit event when unauthorized)
   router.get('/demo/properties/:propertyId', requireAuthOrDemo, async (req, res) => {
-    if (!req.authUser?.isDemo) {
-      res.status(403).json({ error: 'Demo session required.' });
+    if (!isWorkspaceStoreUser(req.authUser)) {
+      res.status(403).json({ error: 'Demo or Admin session required.' });
       return;
     }
     const state = await ensureDemoDatasetLoaded();
@@ -834,7 +838,7 @@ export function createApiRouter(): express.Router {
       res.status(404).json({ error: 'Property not found.' });
       return;
     }
-    if (!property.participantIds.includes(req.authUser.uid)) {
+    if (!canAccessWorkspaceProperty(property, req.authUser)) {
       const auditEvent = createHashChainedEvent(state.auditLogs, {
         propertyId: property.id,
         ownerId: property.ownerId,
@@ -859,8 +863,8 @@ export function createApiRouter(): express.Router {
 
   // Demo comment creation
   router.post('/demo/comments', requireAuthOrDemo, async (req, res) => {
-    if (!req.authUser?.isDemo) {
-      res.status(403).json({ error: 'Demo session required.' });
+    if (!isWorkspaceStoreUser(req.authUser)) {
+      res.status(403).json({ error: 'Demo or Admin session required.' });
       return;
     }
     const schema = z.object({
@@ -876,7 +880,7 @@ export function createApiRouter(): express.Router {
     }
     const state = await ensureDemoDatasetLoaded();
     const property = state.properties.find((p) => p.id === parsed.data.propertyId);
-    if (!property || !property.participantIds.includes(req.authUser.uid)) {
+    if (!canAccessWorkspaceProperty(property, req.authUser) || !property) {
       res.status(403).json({ error: 'Access denied for this property.' });
       return;
     }
@@ -887,9 +891,9 @@ export function createApiRouter(): express.Router {
       inspectionId: parsed.data.inspectionId,
       findingId: parsed.data.findingId,
       ownerId: property.ownerId,
-      authorId: req.authUser.uid,
-      authorName: req.authUser.name || req.authUser.email,
-      authorRole: req.authUser.role || 'tenant',
+      authorId: req.authUser!.uid,
+      authorName: req.authUser!.name || req.authUser!.email,
+      authorRole: req.authUser!.role || 'tenant',
       participantIds: property.participantIds,
       body: parsed.data.body.trim(),
       createdAt: now,
@@ -899,9 +903,9 @@ export function createApiRouter(): express.Router {
       propertyId: property.id,
       inspectionId: parsed.data.inspectionId,
       ownerId: property.ownerId,
-      actorUid: req.authUser.uid,
-      actorName: req.authUser.name,
-      actorRole: req.authUser.role,
+      actorUid: req.authUser!.uid,
+      actorName: req.authUser!.name,
+      actorRole: req.authUser!.role,
       participantIds: property.participantIds,
       action: 'COMMENT_ADDED',
       entityType: 'comment',
@@ -915,8 +919,8 @@ export function createApiRouter(): express.Router {
 
   // Demo dispute creation
   router.post('/demo/disputes', requireAuthOrDemo, async (req, res) => {
-    if (!req.authUser?.isDemo) {
-      res.status(403).json({ error: 'Demo session required.' });
+    if (!isWorkspaceStoreUser(req.authUser)) {
+      res.status(403).json({ error: 'Demo or Admin session required.' });
       return;
     }
     const schema = z.object({
@@ -932,7 +936,7 @@ export function createApiRouter(): express.Router {
     }
     const state = await ensureDemoDatasetLoaded();
     const property = state.properties.find((p) => p.id === parsed.data.propertyId);
-    if (!property || !property.participantIds.includes(req.authUser.uid)) {
+    if (!canAccessWorkspaceProperty(property, req.authUser) || !property) {
       res.status(403).json({ error: 'Access denied for this property.' });
       return;
     }
@@ -977,8 +981,8 @@ export function createApiRouter(): express.Router {
 
   // Demo manual review request & resolution on disputes
   router.post('/demo/disputes/:disputeId/manual-review', requireAuthOrDemo, async (req, res) => {
-    if (!req.authUser?.isDemo) {
-      res.status(403).json({ error: 'Demo session required.' });
+    if (!isWorkspaceStoreUser(req.authUser)) {
+      res.status(403).json({ error: 'Demo or Admin session required.' });
       return;
     }
     const state = await ensureDemoDatasetLoaded();
@@ -987,13 +991,13 @@ export function createApiRouter(): express.Router {
       res.status(404).json({ error: 'Dispute not found.' });
       return;
     }
-    if (!dispute.participantIds.includes(req.authUser.uid)) {
+    if (!canAccessWorkspaceProperty(dispute, req.authUser)) {
       res.status(403).json({ error: 'Access denied.' });
       return;
     }
     const now = new Date().toISOString();
     dispute.manualReviewRequested = true;
-    dispute.manualReviewRequestedBy = req.authUser.uid;
+    dispute.manualReviewRequestedBy = req.authUser!.uid;
     if (dispute.status === 'open') dispute.status = 'under_review';
     dispute.updatedAt = now;
 
@@ -1001,14 +1005,14 @@ export function createApiRouter(): express.Router {
       propertyId: dispute.propertyId,
       inspectionId: dispute.inspectionId,
       ownerId: dispute.ownerId,
-      actorUid: req.authUser.uid,
-      actorName: req.authUser.name,
-      actorRole: req.authUser.role,
+      actorUid: req.authUser!.uid,
+      actorName: req.authUser!.name,
+      actorRole: req.authUser!.role,
       participantIds: dispute.participantIds,
       action: 'DISPUTE_UPDATED',
       entityType: 'dispute',
       entityId: dispute.id,
-      summary: `${req.authUser.name} requested neutral manual review on dispute ${dispute.id}.`,
+      summary: `${req.authUser!.name} requested neutral manual review on dispute ${dispute.id}.`,
       serverTimestamp: now,
     });
     persistDemoStore(state);
@@ -1016,8 +1020,8 @@ export function createApiRouter(): express.Router {
   });
 
   router.post('/demo/disputes/:disputeId/resolve', requireAuthOrDemo, async (req, res) => {
-    if (!req.authUser?.isDemo) {
-      res.status(403).json({ error: 'Demo session required.' });
+    if (!isWorkspaceStoreUser(req.authUser)) {
+      res.status(403).json({ error: 'Demo or Admin session required.' });
       return;
     }
     const schema = z.object({ resolutionNote: z.string().min(3).max(2000) });
@@ -1028,28 +1032,28 @@ export function createApiRouter(): express.Router {
     }
     const state = await ensureDemoDatasetLoaded();
     const dispute = state.disputes.find((d) => d.id === req.params.disputeId);
-    if (!dispute || !dispute.participantIds.includes(req.authUser.uid)) {
+    if (!dispute || !canAccessWorkspaceProperty(dispute, req.authUser)) {
       res.status(403).json({ error: 'Access denied or dispute not found.' });
       return;
     }
     const now = new Date().toISOString();
     dispute.status = 'resolved';
     dispute.resolutionNote = parsed.data.resolutionNote.trim();
-    dispute.resolvedBy = req.authUser.uid;
+    dispute.resolvedBy = req.authUser!.uid;
     dispute.updatedAt = now;
 
     createHashChainedEvent(state.auditLogs, {
       propertyId: dispute.propertyId,
       inspectionId: dispute.inspectionId,
       ownerId: dispute.ownerId,
-      actorUid: req.authUser.uid,
-      actorName: req.authUser.name,
-      actorRole: req.authUser.role,
+      actorUid: req.authUser!.uid,
+      actorName: req.authUser!.name,
+      actorRole: req.authUser!.role,
       participantIds: dispute.participantIds,
       action: 'HUMAN_REVIEW',
       entityType: 'dispute',
       entityId: dispute.id,
-      summary: `${req.authUser.name} recorded resolution on dispute ${dispute.id}.`,
+      summary: `${req.authUser!.name} recorded resolution on dispute ${dispute.id}.`,
       serverTimestamp: now,
     });
     persistDemoStore(state);
@@ -1058,13 +1062,13 @@ export function createApiRouter(): express.Router {
 
   // Generate Neutral Dispute Evidence PDF Report on demand
   router.post('/demo/disputes/:disputeId/report', requireAuthOrDemo, async (req, res) => {
-    if (!req.authUser?.isDemo) {
-      res.status(403).json({ error: 'Demo session required.' });
+    if (!isWorkspaceStoreUser(req.authUser)) {
+      res.status(403).json({ error: 'Demo or Admin session required.' });
       return;
     }
     const state = await ensureDemoDatasetLoaded();
     const dispute = state.disputes.find((d) => d.id === req.params.disputeId);
-    if (!dispute || !dispute.participantIds.includes(req.authUser.uid)) {
+    if (!dispute || !canAccessWorkspaceProperty(dispute, req.authUser)) {
       res.status(403).json({ error: 'Access denied or dispute not found.' });
       return;
     }
@@ -1095,7 +1099,7 @@ export function createApiRouter(): express.Router {
       propertyId: property.id,
       inspectionId: inspection.id,
       ownerId: property.ownerId,
-      generatedBy: req.authUser.uid,
+      generatedBy: req.authUser!.uid,
       participantIds: property.participantIds,
       title: `Neutral Dispute Report — ${property.name} (${finding.surface})`,
       reportType: 'dispute_report',
@@ -1113,9 +1117,9 @@ export function createApiRouter(): express.Router {
       propertyId: property.id,
       inspectionId: inspection.id,
       ownerId: property.ownerId,
-      actorUid: req.authUser.uid,
-      actorName: req.authUser.name,
-      actorRole: req.authUser.role,
+      actorUid: req.authUser!.uid,
+      actorName: req.authUser!.name,
+      actorRole: req.authUser!.role,
       participantIds: property.participantIds,
       action: 'REPORT_GENERATED',
       entityType: 'report',
@@ -1129,8 +1133,8 @@ export function createApiRouter(): express.Router {
 
   // Demo finding review update
   router.post('/demo/findings/:findingId/review', requireAuthOrDemo, async (req, res) => {
-    if (!req.authUser?.isDemo) {
-      res.status(403).json({ error: 'Demo session required.' });
+    if (!isWorkspaceStoreUser(req.authUser)) {
+      res.status(403).json({ error: 'Demo or Admin session required.' });
       return;
     }
     const schema = z.object({ reviewStatus: z.enum(['accepted', 'disputed', 'resolved']) });
@@ -1141,39 +1145,39 @@ export function createApiRouter(): express.Router {
     }
     const state = await ensureDemoDatasetLoaded();
     const finding = state.findings.find((f) => f.id === req.params.findingId);
-    if (!finding || !finding.participantIds.includes(req.authUser.uid)) {
+    if (!finding || !canAccessWorkspaceProperty(finding, req.authUser)) {
       res.status(403).json({ error: 'Access denied or finding not found.' });
       return;
     }
     const now = new Date().toISOString();
     finding.reviewStatus = parsed.data.reviewStatus;
-    finding.reviewedBy = req.authUser.uid;
+    finding.reviewedBy = req.authUser!.uid;
     finding.updatedAt = now;
     createHashChainedEvent(state.auditLogs, {
       propertyId: finding.propertyId,
       inspectionId: finding.inspectionId,
       ownerId: finding.ownerId,
-      actorUid: req.authUser.uid,
-      actorName: req.authUser.name,
-      actorRole: req.authUser.role,
+      actorUid: req.authUser!.uid,
+      actorName: req.authUser!.name,
+      actorRole: req.authUser!.role,
       participantIds: finding.participantIds,
       action: 'HUMAN_REVIEW',
       entityType: 'visual_finding',
       entityId: finding.id,
-      summary: `${req.authUser.name} marked finding ${finding.id} as ${parsed.data.reviewStatus.toUpperCase()}.`,
+      summary: `${req.authUser!.name} marked finding ${finding.id} as ${parsed.data.reviewStatus.toUpperCase()}.`,
       serverTimestamp: now,
     });
     persistDemoStore(state);
     res.json(finding);
   });
 
-  // Hash-Chain Verification Endpoint (Demo or Production)
+  // Hash-Chain Verification Endpoint (Admin, Demo, or Production)
   router.get('/audit/verify', requireAuthOrDemo, async (req, res) => {
-    if (req.authUser?.isDemo) {
+    if (isWorkspaceStoreUser(req.authUser)) {
       const state = await ensureDemoDatasetLoaded();
-      const filtered = filterDemoWorkspaceForUser(state, req.authUser.uid);
+      const filtered = filterDemoWorkspaceForUser(state, req.authUser!.uid, isAdminAuthUser(req.authUser));
       res.json({
-        scope: 'demo',
+        scope: isAdminAuthUser(req.authUser) ? 'production' : 'demo',
         verification: verifyAuditChain(state.auditLogs),
         events: filtered.auditLogs,
       });
@@ -1412,7 +1416,9 @@ export function createApiRouter(): express.Router {
   registerSupportRoutes(router);
   // Mount Agentic CFO (5 Financial Sub-Agents + Live Stripe CFO_KEY Telemetry + Product Strategist)
   registerCfoRoutes(router);
-  // Mount v3.0 12-Agent ProofSnap Swarm & Chief Rating-Driven Product Evolution Engine
+  // Mount v3.1 Master Admin ID/Password Auth & Unrestricted Admin Workspace routes
+  registerAdminAuthRoutes(router);
+  // Mount v3.0 12-Agent ProofSnap Swarm & Chief Rating-Driven Product Evolution Engine (Admin-Only)
   registerSwarmRoutes(router);
 
   return router;

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { AlertCircle } from 'lucide-react';
 import { useTheme } from '../context/ThemeContext';
+import type { AdminSessionResponse } from '../services/apiClient';
 import type { DemoAccountInfo, UserRole } from '../types/domain';
 import { humanizeLabel } from '../utils/format';
 import { EditorialHero } from './landing/EditorialHero';
@@ -14,6 +15,7 @@ interface AuthScreenProps {
   demoModeEnabled: boolean;
   demoAccounts: DemoAccountInfo[];
   onDemoLogin: (uid: string) => Promise<void>;
+  onAdminLogin: (session: AdminSessionResponse) => Promise<void>;
 }
 
 export const AuthScreen: React.FC<AuthScreenProps> = ({
@@ -22,6 +24,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   demoModeEnabled,
   demoAccounts,
   onDemoLogin,
+  onAdminLogin,
 }) => {
   const { theme } = useTheme();
   const [launchingAccount, setLaunchingAccount] = useState<DemoAccountInfo | null>(null);
@@ -88,6 +91,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
               sampleAccounts={demoModeEnabled ? demoAccounts : []}
               launchingUid={launchingAccount?.uid ?? null}
               onSelectSampleAccount={handleSelectSampleAccount}
+              onAdminLogin={onAdminLogin}
             />
 
             {launchError && (

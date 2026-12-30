@@ -3,7 +3,10 @@ import fs from 'node:fs';
 import express from 'express';
 import multer from 'multer';
 import { z } from 'zod';
-import { requireAuthOrDemo } from '../security/authMiddleware';
+import {
+  canAccessWorkspaceProperty,
+  requireAuthOrDemo,
+} from '../security/authMiddleware';
 import {
   DEMO_IMAGES_DIR,
   DEMO_REPORTS_DIR,
@@ -67,7 +70,7 @@ export function registerWedgeDRoutes(router: express.Router): void {
     const state = await ensureDemoDatasetLoaded();
     const allowedPropIds = new Set(
       state.properties
-        .filter((p) => p.participantIds.includes(req.authUser!.uid))
+        .filter((p) => canAccessWorkspaceProperty(p, req.authUser))
         .map((p) => p.id),
     );
     const claims = state.insuranceClaims.filter(
@@ -110,7 +113,7 @@ export function registerWedgeDRoutes(router: express.Router): void {
 
     const state = await ensureDemoDatasetLoaded();
     const property = state.properties.find((p) => p.id === parsed.data.propertyId);
-    if (!property || !property.participantIds.includes(req.authUser!.uid)) {
+    if (!property || !canAccessWorkspaceProperty(property, req.authUser)) {
       res.status(403).json({ error: 'Access denied for this property.' });
       return;
     }
@@ -209,7 +212,7 @@ export function registerWedgeDRoutes(router: express.Router): void {
       return;
     }
     const property = state.properties.find((p) => p.id === claim.propertyId);
-    if (!property || !property.participantIds.includes(req.authUser!.uid)) {
+    if (!property || !canAccessWorkspaceProperty(property, req.authUser)) {
       res.status(403).json({ error: 'Access denied for this claim.' });
       return;
     }
@@ -301,7 +304,7 @@ export function registerWedgeDRoutes(router: express.Router): void {
         return;
       }
       const property = state.properties.find((p) => p.id === claim.propertyId);
-      if (!property || !property.participantIds.includes(req.authUser!.uid)) {
+      if (!property || !canAccessWorkspaceProperty(property, req.authUser)) {
         res.status(403).json({ error: 'Access denied for this claim.' });
         return;
       }
@@ -456,7 +459,7 @@ export function registerWedgeDRoutes(router: express.Router): void {
       return;
     }
     const property = state.properties.find((p) => p.id === claim.propertyId);
-    if (!property || !property.participantIds.includes(req.authUser!.uid)) {
+    if (!property || !canAccessWorkspaceProperty(property, req.authUser)) {
       res.status(403).json({ error: 'Access denied.' });
       return;
     }
@@ -512,7 +515,7 @@ export function registerWedgeDRoutes(router: express.Router): void {
       return;
     }
     const property = state.properties.find((p) => p.id === claim.propertyId);
-    if (!property || !property.participantIds.includes(req.authUser!.uid)) {
+    if (!property || !canAccessWorkspaceProperty(property, req.authUser)) {
       res.status(403).json({ error: 'Access denied for this claim.' });
       return;
     }
@@ -569,7 +572,7 @@ export function registerWedgeDRoutes(router: express.Router): void {
     const state = await ensureDemoDatasetLoaded();
     const allowedPropIds = new Set(
       state.properties
-        .filter((p) => p.participantIds.includes(req.authUser!.uid))
+        .filter((p) => canAccessWorkspaceProperty(p, req.authUser))
         .map((p) => p.id),
     );
     const claimId = typeof req.query.claimId === 'string' ? req.query.claimId : undefined;

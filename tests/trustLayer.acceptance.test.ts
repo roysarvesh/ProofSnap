@@ -107,7 +107,7 @@ describe('ProofSnap 2.0 — Trust Layer & Demo Data (12 Acceptance Tests)', () =
     if (server) {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
-  });
+  }, 30000);
 
   // TEST 1: Normal Smartphone Photo
   it('TEST 1: Normal smartphone photo with camera EXIF returns NO_KNOWN_INDICATORS and separates server upload vs unverified EXIF time', () => {

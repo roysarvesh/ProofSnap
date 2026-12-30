@@ -193,7 +193,6 @@ const SUPPORT_RESPONSE_SCHEMA = {
         'trust',
         'reports',
         'annexure',
-        'swarm',
         'team',
         'profile',
         'settings',

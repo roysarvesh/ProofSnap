@@ -27,6 +27,7 @@ import { ThemeToggleButton } from '../components/ui/ThemeToggleButton';
 export type WorkspaceMode = 'rentals' | 'insurance';
 
 export type NavSection =
+  | 'admin_panel'
   | 'overview'
   | 'properties'
   | 'inspections'
@@ -71,8 +72,10 @@ function getStreamlinedNavItems(
   workspaceMode: WorkspaceMode,
   role: UserProfile['role'],
 ): SidebarNavItem[] {
+  const isAdmin = role === 'admin';
+
   if (workspaceMode === 'insurance') {
-    return [
+    const items: SidebarNavItem[] = [
       {
         id: 'claims',
         label: 'FNOL Claims Desk',
@@ -91,22 +94,31 @@ function getStreamlinedNavItems(
         icon: FileText,
         matchSections: ['reports', 'team', 'settings'],
       },
-      {
+    ];
+    if (isAdmin) {
+      items.unshift({
+        id: 'admin_panel',
+        label: 'Admin Panel',
+        icon: ShieldCheck,
+        matchSections: ['admin_panel'],
+      });
+      items.push({
         id: 'swarm',
         label: 'Agent Swarm',
         icon: Cpu,
         matchSections: ['swarm'],
-      },
-      {
-        id: 'profile',
-        label: 'My Profile',
-        icon: UserCircle2,
-        matchSections: ['profile'],
-      },
-    ];
+      });
+    }
+    items.push({
+      id: 'profile',
+      label: 'My Profile',
+      icon: UserCircle2,
+      matchSections: ['profile'],
+    });
+    return items;
   }
 
-  // Rental Portfolio Mode — strictly role-scoped (4 tabs for Tenant, 6 tabs for Landlord / PM)
+  // Rental Portfolio Mode — strictly role-scoped; Agent Swarm is Master Admin only
   if (role === 'tenant') {
     return [
       {
@@ -128,12 +140,6 @@ function getStreamlinedNavItems(
         matchSections: ['rent', 'deposits', 'cfo'],
       },
       {
-        id: 'swarm',
-        label: 'Agent Swarm',
-        icon: Cpu,
-        matchSections: ['swarm'],
-      },
-      {
         id: 'profile',
         label: 'My Profile',
         icon: UserCircle2,
@@ -142,7 +148,7 @@ function getStreamlinedNavItems(
     ];
   }
 
-  return [
+  const items: SidebarNavItem[] = [
     {
       id: 'overview',
       label: 'Overview',
@@ -174,12 +180,6 @@ function getStreamlinedNavItems(
       matchSections: ['cfo'],
     },
     {
-      id: 'swarm',
-      label: 'Agent Swarm',
-      icon: Cpu,
-      matchSections: ['swarm'],
-    },
-    {
       id: 'annexure',
       label: 'WhatsApp Annexures',
       icon: Link2,
@@ -192,6 +192,23 @@ function getStreamlinedNavItems(
       matchSections: ['reports', 'trust', 'team', 'settings'],
     },
   ];
+
+  if (isAdmin) {
+    items.unshift({
+      id: 'admin_panel',
+      label: 'Admin Panel',
+      icon: ShieldCheck,
+      matchSections: ['admin_panel'],
+    });
+    items.splice(6, 0, {
+      id: 'swarm',
+      label: 'Agent Swarm',
+      icon: Cpu,
+      matchSections: ['swarm'],
+    });
+  }
+
+  return items;
 }
 
 export const AppShell: React.FC<AppShellProps> = ({
@@ -224,7 +241,13 @@ export const AppShell: React.FC<AppShellProps> = ({
         <button
           type="button"
           onClick={() => {
-            onSelectNav(workspaceMode === 'insurance' ? 'claims' : 'overview');
+            onSelectNav(
+              workspaceMode === 'insurance'
+                ? 'claims'
+                : profile.role === 'admin'
+                  ? 'admin_panel'
+                  : 'overview',
+            );
             setMobileOpen(false);
           }}
           className="cursor-pointer lp-focus-ring rounded"
@@ -340,6 +363,11 @@ export const AppShell: React.FC<AppShellProps> = ({
               {effectiveTimezone}
             </span>
           </p>
+          {profile.role === 'admin' && !isDemoSession && (
+            <p className="mt-1 text-[11px] font-mono text-[#D6B26E] font-medium">
+              MASTER ADMIN · FULL ACCESS
+            </p>
+          )}
           {isDemoSession && (
             <p className="mt-1 text-[11px] font-mono text-[#D6B26E] font-medium">
               SAMPLE WORKSPACE · ISOLATED
@@ -468,7 +496,9 @@ export const AppShell: React.FC<AppShellProps> = ({
                   </select>
                 )}
                 {onResetDemoData &&
-                  (profile.role === 'property_manager' || profile.role === 'landlord') && (
+                  (profile.role === 'property_manager' ||
+                    profile.role === 'landlord' ||
+                    profile.role === 'admin') && (
                     <button
                       type="button"
                       disabled={resetting}

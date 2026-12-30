@@ -1,7 +1,11 @@
 import crypto from 'node:crypto';
 import express from 'express';
 import { z } from 'zod';
-import { requireAuthOrDemo } from '../security/authMiddleware';
+import {
+  canAccessWorkspaceProperty,
+  isWorkspaceStoreUser,
+  requireAuthOrDemo,
+} from '../security/authMiddleware';
 import {
   ensureDemoDatasetLoaded,
   persistDemoStore,
@@ -45,24 +49,24 @@ export function registerWedgeBRoutes(router: express.Router): void {
   // SECURITY DEPOSIT LEDGER ROUTES (DEMO SANDBOX + AUTHORIZATION)
   // ------------------------------------------------------------------
   router.get('/demo/deposits', requireAuthOrDemo, async (req, res) => {
-    if (!req.authUser?.isDemo) {
-      res.status(403).json({ error: 'Demo session required.' });
+    if (!isWorkspaceStoreUser(req.authUser)) {
+      res.status(403).json({ error: 'Demo or Admin session required.' });
       return;
     }
     const state = await ensureDemoDatasetLoaded();
     const allowedPropIds = new Set(
-      state.properties.filter((p) => p.participantIds.includes(req.authUser!.uid)).map((p) => p.id),
+      state.properties.filter((p) => canAccessWorkspaceProperty(p, req.authUser)).map((p) => p.id),
     );
     res.json(state.deposits.filter((d) => allowedPropIds.has(d.propertyId)));
   });
 
   // Create or issue a security deposit demand on a property
   router.post('/demo/deposits', requireAuthOrDemo, async (req, res) => {
-    if (!req.authUser?.isDemo) {
-      res.status(403).json({ error: 'Demo session required.' });
+    if (!isWorkspaceStoreUser(req.authUser)) {
+      res.status(403).json({ error: 'Demo or Admin session required.' });
       return;
     }
-    if (!roleCanManageDeposit(req.authUser.role)) {
+    if (!roleCanManageDeposit(req.authUser!.role)) {
       res.status(403).json({ error: 'Only landlords or property managers can issue a security deposit demand.' });
       return;
     }
@@ -84,7 +88,7 @@ export function registerWedgeBRoutes(router: express.Router): void {
     }
     const state = await ensureDemoDatasetLoaded();
     const property = state.properties.find((p) => p.id === parsed.data.propertyId);
-    if (!property || !property.participantIds.includes(req.authUser.uid)) {
+    if (!property || !canAccessWorkspaceProperty(property, req.authUser)) {
       res.status(403).json({ error: 'Access denied for this property.' });
       return;
     }
@@ -134,8 +138,8 @@ export function registerWedgeBRoutes(router: express.Router): void {
 
   // Record tenant payment against demanded security deposit
   router.post('/demo/deposits/:depositId/pay', requireAuthOrDemo, async (req, res) => {
-    if (!req.authUser?.isDemo) {
-      res.status(403).json({ error: 'Demo session required.' });
+    if (!isWorkspaceStoreUser(req.authUser)) {
+      res.status(403).json({ error: 'Demo or Admin session required.' });
       return;
     }
     const schema = z.object({
@@ -155,7 +159,7 @@ export function registerWedgeBRoutes(router: express.Router): void {
       return;
     }
     const property = state.properties.find((p) => p.id === deposit.propertyId);
-    if (!property || !property.participantIds.includes(req.authUser.uid)) {
+    if (!property || !canAccessWorkspaceProperty(property, req.authUser)) {
       res.status(403).json({ error: 'Access denied for this deposit record.' });
       return;
     }
@@ -190,11 +194,11 @@ export function registerWedgeBRoutes(router: express.Router): void {
 
   // Landlord / Manager confirms receipt of tenant's deposit payment
   router.post('/demo/deposits/:depositId/verify-payment', requireAuthOrDemo, async (req, res) => {
-    if (!req.authUser?.isDemo) {
-      res.status(403).json({ error: 'Demo session required.' });
+    if (!isWorkspaceStoreUser(req.authUser)) {
+      res.status(403).json({ error: 'Demo or Admin session required.' });
       return;
     }
-    if (!roleCanManageDeposit(req.authUser.role)) {
+    if (!roleCanManageDeposit(req.authUser!.role)) {
       res.status(403).json({ error: 'Only landlords or property managers can confirm receipt.' });
       return;
     }
@@ -205,7 +209,7 @@ export function registerWedgeBRoutes(router: express.Router): void {
       return;
     }
     const property = state.properties.find((p) => p.id === deposit.propertyId);
-    if (!property || !property.participantIds.includes(req.authUser.uid)) {
+    if (!property || !canAccessWorkspaceProperty(property, req.authUser)) {
       res.status(403).json({ error: 'Access denied.' });
       return;
     }
@@ -233,11 +237,11 @@ export function registerWedgeBRoutes(router: express.Router): void {
 
   // Propose an evidence-linked deduction item
   router.post('/demo/deposits/:depositId/deductions', requireAuthOrDemo, async (req, res) => {
-    if (!req.authUser?.isDemo) {
-      res.status(403).json({ error: 'Demo session required.' });
+    if (!isWorkspaceStoreUser(req.authUser)) {
+      res.status(403).json({ error: 'Demo or Admin session required.' });
       return;
     }
-    if (!roleCanManageDeposit(req.authUser.role)) {
+    if (!roleCanManageDeposit(req.authUser!.role)) {
       res.status(403).json({ error: 'Only landlords or property managers can propose move-out deductions.' });
       return;
     }
@@ -260,7 +264,7 @@ export function registerWedgeBRoutes(router: express.Router): void {
       return;
     }
     const property = state.properties.find((p) => p.id === deposit.propertyId);
-    if (!property || !property.participantIds.includes(req.authUser.uid)) {
+    if (!property || !canAccessWorkspaceProperty(property, req.authUser)) {
       res.status(403).json({ error: 'Access denied.' });
       return;
     }
@@ -303,8 +307,8 @@ export function registerWedgeBRoutes(router: express.Router): void {
 
   // Review a deduction line item (accept, dispute, waive)
   router.post('/demo/deposits/:depositId/deductions/:deductionId/review', requireAuthOrDemo, async (req, res) => {
-    if (!req.authUser?.isDemo) {
-      res.status(403).json({ error: 'Demo session required.' });
+    if (!isWorkspaceStoreUser(req.authUser)) {
+      res.status(403).json({ error: 'Demo or Admin session required.' });
       return;
     }
     const schema = z.object({
@@ -323,7 +327,7 @@ export function registerWedgeBRoutes(router: express.Router): void {
       return;
     }
     const property = state.properties.find((p) => p.id === deposit.propertyId);
-    if (!property || !property.participantIds.includes(req.authUser.uid)) {
+    if (!property || !canAccessWorkspaceProperty(property, req.authUser)) {
       res.status(403).json({ error: 'Access denied.' });
       return;
     }
@@ -365,11 +369,11 @@ export function registerWedgeBRoutes(router: express.Router): void {
 
   // Record move-out refund payout returned back to the tenant
   router.post('/demo/deposits/:depositId/refund', requireAuthOrDemo, async (req, res) => {
-    if (!req.authUser?.isDemo) {
-      res.status(403).json({ error: 'Demo session required.' });
+    if (!isWorkspaceStoreUser(req.authUser)) {
+      res.status(403).json({ error: 'Demo or Admin session required.' });
       return;
     }
-    if (!roleCanManageDeposit(req.authUser.role)) {
+    if (!roleCanManageDeposit(req.authUser!.role)) {
       res.status(403).json({ error: 'Only landlords or property managers can record refund payouts.' });
       return;
     }
@@ -391,7 +395,7 @@ export function registerWedgeBRoutes(router: express.Router): void {
       return;
     }
     const property = state.properties.find((p) => p.id === deposit.propertyId);
-    if (!property || !property.participantIds.includes(req.authUser.uid)) {
+    if (!property || !canAccessWorkspaceProperty(property, req.authUser)) {
       res.status(403).json({ error: 'Access denied.' });
       return;
     }
@@ -411,9 +415,9 @@ export function registerWedgeBRoutes(router: express.Router): void {
     createHashChainedEvent(state.auditLogs, {
       propertyId: deposit.propertyId,
       ownerId: deposit.ownerId,
-      actorUid: req.authUser.uid,
-      actorName: req.authUser.name,
-      actorRole: req.authUser.role,
+      actorUid: req.authUser!.uid,
+      actorName: req.authUser!.name,
+      actorRole: req.authUser!.role,
       participantIds: property.participantIds,
       action: 'DEPOSIT_REFUND_RECORDED',
       entityType: 'security_deposit',
@@ -427,8 +431,8 @@ export function registerWedgeBRoutes(router: express.Router): void {
 
   // Tenant acknowledges receipt of returned security deposit
   router.post('/demo/deposits/:depositId/acknowledge-refund', requireAuthOrDemo, async (req, res) => {
-    if (!req.authUser?.isDemo) {
-      res.status(403).json({ error: 'Demo session required.' });
+    if (!isWorkspaceStoreUser(req.authUser)) {
+      res.status(403).json({ error: 'Demo or Admin session required.' });
       return;
     }
     const state = await ensureDemoDatasetLoaded();
@@ -438,7 +442,7 @@ export function registerWedgeBRoutes(router: express.Router): void {
       return;
     }
     const property = state.properties.find((p) => p.id === deposit.propertyId);
-    if (!property || !property.participantIds.includes(req.authUser.uid)) {
+    if (!property || !canAccessWorkspaceProperty(property, req.authUser)) {
       res.status(403).json({ error: 'Access denied.' });
       return;
     }
@@ -468,9 +472,9 @@ export function registerWedgeBRoutes(router: express.Router): void {
   // ------------------------------------------------------------------
   router.get('/v1/annexures', requireAuthOrDemo, async (req, res) => {
     const state = await ensureDemoDatasetLoaded();
-    if (req.authUser?.isDemo) {
+    if (isWorkspaceStoreUser(req.authUser)) {
       const allowedPropIds = new Set(
-        state.properties.filter((p) => p.participantIds.includes(req.authUser!.uid)).map((p) => p.id),
+        state.properties.filter((p) => canAccessWorkspaceProperty(p, req.authUser)).map((p) => p.id),
       );
       res.json(state.annexureLinks.filter((a) => allowedPropIds.has(a.propertyId)));
       return;
@@ -510,7 +514,7 @@ export function registerWedgeBRoutes(router: express.Router): void {
       res.status(404).json({ error: 'Property not found.' });
       return;
     }
-    if (!property.participantIds.includes(req.authUser!.uid)) {
+    if (!canAccessWorkspaceProperty(property, req.authUser)) {
       res.status(403).json({ error: 'Access denied for this property.' });
       return;
     }
@@ -576,7 +580,7 @@ export function registerWedgeBRoutes(router: express.Router): void {
     }
     if (
       link.createdBy !== req.authUser!.uid &&
-      !link.participantIds.includes(req.authUser!.uid)
+      !canAccessWorkspaceProperty(link, req.authUser)
     ) {
       res.status(403).json({ error: 'Access denied.' });
       return;

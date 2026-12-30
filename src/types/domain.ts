@@ -247,6 +247,19 @@ export const TRUST_CATEGORY_META: Record<
   },
 };
 
+export type PropertyVerificationStatus =
+  | 'pending_review'
+  | 'verified'
+  | 'changes_requested'
+  | 'suspended';
+
+export interface PropertyVerificationChecklist {
+  addressVerified: boolean;
+  ownershipVerified: boolean;
+  photosBaselineChecked: boolean;
+  tenantRosterChecked: boolean;
+}
+
 export interface Property {
   id: string;
   ownerId: string;
@@ -267,6 +280,12 @@ export interface Property {
   tenantIds: string[];
   tenantEmails: string[];
   participantIds: string[];
+  verificationStatus?: PropertyVerificationStatus;
+  verificationNote?: string;
+  verifiedByUid?: string;
+  verifiedByName?: string;
+  verifiedAt?: string;
+  verificationChecklist?: PropertyVerificationChecklist;
   isDemo: boolean;
   demoLabel?: string;
   createdAt?: unknown;
@@ -1408,6 +1427,8 @@ export interface SupportCase {
   description: string;
   aiSummary?: string;
   status: SupportCaseStatus;
+  adminResolutionNote?: string;
+  resolvedByName?: string;
   createdAt: string;
   updatedAt: string;
   isDemo?: boolean;
@@ -1649,6 +1670,42 @@ export interface ChiefUpgradeCampaign {
   lastAppliedVersion?: string;
 }
 
+export interface RoundtableTurn {
+  id: string;
+  roundNumber: number;
+  createdAt: string;
+  scenario: ProductScenarioId;
+  scenarioLabel: string;
+  userInterjection?: string;
+  userVoice: {
+    speaker: string;
+    role: string;
+    rating: 1 | 2 | 3 | 4 | 5;
+    message: string;
+    painPoint: string;
+  };
+  productManager: {
+    speaker: string;
+    role: string;
+    scorecardRating: 1 | 2 | 3 | 4 | 5;
+    critique: string;
+    acceptanceCriteria: string[];
+  };
+  chiefDirector: {
+    speaker: string;
+    role: string;
+    decision: string;
+    shippedVersion: string;
+    appliedLive: boolean;
+    policyChanges: string[];
+    auditHash?: string;
+    nextFocus: string;
+  };
+  modelUsed: string;
+  geminiStatus: 'live_gemini' | 'deterministic_only';
+  geminiError?: string;
+}
+
 export interface SwarmOverviewResponse {
   releaseVersion: string;
   agents: SwarmAgentProfile[];
@@ -1657,6 +1714,7 @@ export interface SwarmOverviewResponse {
   activePolicies: AdaptivePolicyConfig;
   upgradeHistory: ChiefUpgradeProposal[];
   recentDispatches: SwarmDispatchResult[];
+  roundtableTurns: RoundtableTurn[];
   campaign: ChiefUpgradeCampaign;
   stats: {
     totalAgents: number;
@@ -1667,6 +1725,7 @@ export interface SwarmOverviewResponse {
     geminiConfigured: boolean;
   };
 }
+
 
 
 

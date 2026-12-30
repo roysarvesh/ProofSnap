@@ -25,16 +25,21 @@ import type {
   PayoutPreferredRail,
   ProductScenarioId,
   Property,
+  PropertyType,
+  PropertyVerificationChecklist,
+  PropertyVerificationStatus,
   PublicAnnexurePayload,
   RentPaymentRail,
   RentTransaction,
   RentTransactionCategory,
   RentTransactionDirection,
   Room,
+  RoundtableTurn,
   ScenarioRatingEntry,
   SecurityDepositLedger,
   SupportAgentReply,
   SupportCase,
+  SupportCaseStatus,
   SupportCategoryId,
   SupportFeedback,
   SupportPreferredChannel,
@@ -54,8 +59,17 @@ import type {
 } from '../../server/cfo/agenticCfoService';
 import type { WorkspaceData } from './firestoreService';
 
-// Demo session bearer token held strictly in JS memory (never persisted in localStorage/sessionStorage)
+// Session bearer tokens held strictly in JS memory (never persisted in localStorage/sessionStorage)
+let inMemoryAdminToken: string | null = null;
 let inMemoryDemoToken: string | null = null;
+
+export function setInMemoryAdminToken(token: string | null): void {
+  inMemoryAdminToken = token;
+}
+
+export function getInMemoryAdminToken(): string | null {
+  return inMemoryAdminToken;
+}
 
 export function setInMemoryDemoToken(token: string | null): void {
   inMemoryDemoToken = token;
@@ -66,6 +80,9 @@ export function getInMemoryDemoToken(): string | null {
 }
 
 async function getAuthHeaders(): Promise<Record<string, string>> {
+  if (inMemoryAdminToken) {
+    return { Authorization: `Bearer ${inMemoryAdminToken}` };
+  }
   if (inMemoryDemoToken) {
     return { Authorization: `Bearer ${inMemoryDemoToken}` };
   }
@@ -89,6 +106,72 @@ export async function fetchServerHealth(): Promise<ServerHealthStatus> {
   const res = await fetch('/api/health');
   if (!res.ok) throw new Error('Unable to reach ProofSnap backend.');
   return res.json();
+}
+
+// ------------------------------------------------------------------
+// Master Admin ID & Password Auth & Unrestricted Workspace
+// ------------------------------------------------------------------
+export interface AdminAuthStatus {
+  configured: boolean;
+  mode: 'env_secret' | 'claimed_profile' | 'needs_setup';
+  defaultAdminIdHint?: string;
+  displayName?: string;
+}
+
+export interface AdminSessionResponse {
+  token: string;
+  expiresAt: string;
+  profile: UserProfile;
+}
+
+export async function fetchAdminAuthStatus(): Promise<AdminAuthStatus> {
+  const res = await fetch('/api/v1/admin/auth/status');
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Unable to check Master Admin status.');
+  return data;
+}
+
+export async function setupAdminProfileApi(params: {
+  adminId: string;
+  password: string;
+  displayName?: string;
+}): Promise<AdminSessionResponse> {
+  const res = await fetch('/api/v1/admin/auth/setup', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(params),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Unable to initialize Master Admin profile.');
+  setInMemoryDemoToken(null);
+  setInMemoryAdminToken(data.token);
+  return data;
+}
+
+export async function loginAdminApi(params: {
+  adminId: string;
+  password: string;
+}): Promise<AdminSessionResponse> {
+  const res = await fetch('/api/v1/admin/auth/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(params),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Invalid Admin ID or password.');
+  setInMemoryDemoToken(null);
+  setInMemoryAdminToken(data.token);
+  return data;
+}
+
+export async function fetchAdminWorkspace(): Promise<
+  WorkspaceData & { auditVerification: AuditChainVerification; profile?: UserProfile }
+> {
+  const headers = await getAuthHeaders();
+  const res = await fetch('/api/v1/admin/workspace', { headers });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Unable to load Master Admin workspace.');
+  return data;
 }
 
 // ------------------------------------------------------------------
@@ -116,6 +199,7 @@ export async function createDemoSession(uid: string): Promise<{
   });
   const data = await res.json();
   if (!res.ok) throw new Error(data.error || 'Unable to start demo session.');
+  setInMemoryAdminToken(null);
   setInMemoryDemoToken(data.token);
   return data;
 }
@@ -1433,6 +1517,73 @@ export async function triggerChiefCampaignTickApi(): Promise<{
   return data;
 }
 
+export async function runChiefRoundtableTurnApi(params?: {
+  userPrompt?: string;
+  targetScenario?: ProductScenarioId;
+  autoApply?: boolean;
+}): Promise<{ turn: RoundtableTurn; overview: SwarmOverviewResponse }> {
+  const headers = await getAuthHeaders();
+  const res = await fetch('/api/v1/swarm/roundtable/turn', {
+    method: 'POST',
+    headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify(params || {}),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Unable to run Chief × PM × User roundtable turn.');
+  return data;
+}
+
+export async function verifyPropertyAsAdminApi(
+  propertyId: string,
+  params: {
+    verificationStatus: PropertyVerificationStatus;
+    verificationNote?: string;
+    verificationChecklist?: PropertyVerificationChecklist;
+    name?: string;
+    address?: string;
+    unitNumber?: string;
+    propertyType?: PropertyType;
+    country?: string;
+    timezone?: string;
+  },
+): Promise<{
+  property: Property;
+  auditLog: AuditLog;
+  auditVerification: AuditChainVerification;
+}> {
+  const headers = await getAuthHeaders();
+  const res = await fetch(`/api/v1/admin/properties/${encodeURIComponent(propertyId)}/verify`, {
+    method: 'POST',
+    headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify(params),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Unable to update property verification.');
+  return data;
+}
+
+export async function updateAdminSupportCaseStatusApi(
+  caseId: string,
+  params: {
+    status: SupportCaseStatus;
+    adminResolutionNote?: string;
+  },
+): Promise<{
+  supportCase: SupportCase;
+  auditLog: AuditLog;
+  auditVerification: AuditChainVerification;
+}> {
+  const headers = await getAuthHeaders();
+  const res = await fetch(`/api/v1/admin/support-cases/${encodeURIComponent(caseId)}/status`, {
+    method: 'POST',
+    headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify(params),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Unable to update support case status.');
+  return data;
+}
+
 export type {
   AgentRun,
   AgenticCfoBriefing,
@@ -1441,6 +1592,7 @@ export type {
   ChiefUpgradeCampaign,
   ChiefUpgradeProposal,
   CurrencyExposureRow,
+  RoundtableTurn,
   StripeProductRecommendation,
   SwarmDispatchResult,
   SwarmOverviewResponse,

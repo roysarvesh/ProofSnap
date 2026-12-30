@@ -3,6 +3,12 @@
 All notable production releases of **ProofSnap 2.0** are documented in this file.
 Versioning follows [Semantic Versioning](https://semver.org/).
 
+## [3.1.0] - 2026-12-29
+
+### Added
+- **Live Chief × Product Manager × User Upgrade Roundtable:** Added an interactive three-party roundtable engine (`POST /api/v1/swarm/roundtable/turn`) and studio UI on the Agent Swarm page where the Chief Evolution Director actively talks with a realistic User Voice (or live user interjections) and Principal Product Manager Maya Lin, collects 1–5★ scorecards and acceptance criteria, dispatches all 12 specialist agents, and activates real versioned runtime guardrail upgrades live.
+- **Continuous Talk-and-Upgrade Loop:** Users can interject directly into the roundtable at any time or toggle autonomous Continuous Talk & Upgrade Mode to run recurring dialogue-and-ship cycles automatically while the Dec 30, 2026 Chief upgrade campaign runs.
+
 ## [3.0.0] - 2026-12-25
 
 ### Added

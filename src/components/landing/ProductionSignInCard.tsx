@@ -1,10 +1,25 @@
-import React, { useState } from 'react';
-import { AlertCircle, ArrowRight, CheckCircle2, ChevronDown, ChevronUp } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import {
+  AlertCircle,
+  ArrowRight,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Lock,
+  ShieldCheck,
+} from 'lucide-react';
 import {
   registerWithEmail,
   signInWithEmail,
   signInWithGooglePopup,
 } from '../../services/firebase';
+import {
+  fetchAdminAuthStatus,
+  loginAdminApi,
+  setupAdminProfileApi,
+  type AdminAuthStatus,
+  type AdminSessionResponse,
+} from '../../services/apiClient';
 import type { DemoAccountInfo, UserRole } from '../../types/domain';
 import { humanizeLabel } from '../../utils/format';
 
@@ -15,6 +30,7 @@ interface ProductionSignInCardProps {
   sampleAccounts?: DemoAccountInfo[];
   launchingUid?: string | null;
   onSelectSampleAccount?: (account: DemoAccountInfo) => void;
+  onAdminLogin?: (session: AdminSessionResponse) => Promise<void>;
 }
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -26,6 +42,7 @@ export const ProductionSignInCard: React.FC<ProductionSignInCardProps> = ({
   sampleAccounts = [],
   launchingUid = null,
   onSelectSampleAccount,
+  onAdminLogin,
 }) => {
   const [authMode, setAuthMode] = useState<'email_signin' | 'email_signup'>('email_signin');
   const [email, setEmail] = useState('');
@@ -36,6 +53,39 @@ export const ProductionSignInCard: React.FC<ProductionSignInCardProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [showSampleDrawer, setShowSampleDrawer] = useState(false);
+
+  // Master Admin ID/Password Console state
+  const [showAdminDrawer, setShowAdminDrawer] = useState(false);
+  const [adminStatus, setAdminStatus] = useState<AdminAuthStatus | null>(null);
+  const [adminStatusLoading, setAdminStatusLoading] = useState(false);
+  const [adminId, setAdminId] = useState('');
+  const [adminDisplayName, setAdminDisplayName] = useState('');
+  const [adminPassword, setAdminPassword] = useState('');
+  const [adminConfirmPassword, setAdminConfirmPassword] = useState('');
+  const [adminBusy, setAdminBusy] = useState(false);
+  const [adminError, setAdminError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!showAdminDrawer || adminStatus) return;
+    let active = true;
+    setAdminStatusLoading(true);
+    setAdminError(null);
+    fetchAdminAuthStatus()
+      .then((status) => {
+        if (!active) return;
+        setAdminStatus(status);
+      })
+      .catch((err) => {
+        if (!active) return;
+        setAdminError(err instanceof Error ? err.message : 'Unable to reach Admin Console.');
+      })
+      .finally(() => {
+        if (active) setAdminStatusLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [showAdminDrawer, adminStatus]);
 
   const emailInvalid = emailTouched && !EMAIL_PATTERN.test(email.trim());
   const passwordInvalid = passwordTouched && password.length < 6;
@@ -90,6 +140,54 @@ export const ProductionSignInCard: React.FC<ProductionSignInCardProps> = ({
       }
     } finally {
       setBusy(false);
+    }
+  };
+
+  const handleAdminSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onAdminLogin) return;
+    setAdminError(null);
+
+    const trimmedId = adminId.trim();
+    if (trimmedId.length < 3) {
+      setAdminError('Admin ID must be at least 3 characters.');
+      return;
+    }
+
+    const isSetup = adminStatus?.mode === 'needs_setup';
+    if (isSetup) {
+      if (adminPassword.length < 8) {
+        setAdminError('Choose a strong Master Admin password of at least 8 characters.');
+        return;
+      }
+      if (adminPassword !== adminConfirmPassword) {
+        setAdminError('Password confirmation does not match.');
+        return;
+      }
+    } else if (!adminPassword) {
+      setAdminError('Enter your Master Admin password.');
+      return;
+    }
+
+    setAdminBusy(true);
+    try {
+      const session = isSetup
+        ? await setupAdminProfileApi({
+            adminId: trimmedId,
+            password: adminPassword,
+            displayName: adminDisplayName.trim() || undefined,
+          })
+        : await loginAdminApi({
+            adminId: trimmedId,
+            password: adminPassword,
+          });
+      setAdminPassword('');
+      setAdminConfirmPassword('');
+      await onAdminLogin(session);
+    } catch (err) {
+      setAdminError(err instanceof Error ? err.message : 'Master Admin authentication failed.');
+    } finally {
+      setAdminBusy(false);
     }
   };
 
@@ -426,6 +524,216 @@ export const ProductionSignInCard: React.FC<ProductionSignInCardProps> = ({
                   </button>
                 );
               })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Discreet Master Admin Console (ID & Password — Full Unrestricted System & Agent Swarm Access) */}
+      {onAdminLogin && (
+        <div className="pt-4 border-t" style={{ borderColor: 'var(--lp-border)' }}>
+          <button
+            type="button"
+            onClick={() => setShowAdminDrawer((v) => !v)}
+            aria-expanded={showAdminDrawer}
+            className="w-full flex items-center justify-between text-xs font-medium py-1 cursor-pointer lp-focus-ring rounded"
+            style={{ color: 'var(--lp-ink-muted)' }}
+          >
+            <span className="inline-flex items-center gap-1.5">
+              <Lock className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--lp-accent)' }} />
+              <span>Admin Console (ID &amp; Password)</span>
+            </span>
+            {showAdminDrawer ? (
+              <ChevronUp className="w-3.5 h-3.5 shrink-0" />
+            ) : (
+              <ChevronDown className="w-3.5 h-3.5 shrink-0" />
+            )}
+          </button>
+
+          {showAdminDrawer && (
+            <div
+              className="mt-3 p-4 rounded-[10px] border space-y-3"
+              style={{
+                backgroundColor: 'var(--lp-surface-inset)',
+                borderColor: 'var(--lp-accent-border)',
+              }}
+            >
+              <div className="flex items-start gap-2">
+                <ShieldCheck
+                  className="w-4 h-4 shrink-0 mt-0.5"
+                  style={{ color: 'var(--lp-accent)' }}
+                />
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold" style={{ color: 'var(--lp-ink)' }}>
+                    {adminStatus?.mode === 'needs_setup'
+                      ? 'First-Run Master Admin Setup'
+                      : 'Master Administrator Sign In'}
+                  </p>
+                  <p
+                    className="text-[11px] leading-relaxed mt-0.5"
+                    style={{ color: 'var(--lp-ink-muted)' }}
+                  >
+                    {adminStatus?.mode === 'needs_setup'
+                      ? 'No Master Admin credentials are configured yet. Create your Admin ID and password once to lock full system, CFO, and Agent Swarm access.'
+                      : 'Sign in with your Master Admin ID and password for unrestricted access to all properties, ledgers, settings, and the 12-Agent Swarm.'}
+                  </p>
+                </div>
+              </div>
+
+              {adminStatusLoading ? (
+                <p className="text-xs font-mono" style={{ color: 'var(--lp-ink-muted)' }}>
+                  Checking admin profile status…
+                </p>
+              ) : (
+                <form onSubmit={handleAdminSubmit} noValidate className="space-y-3">
+                  <div>
+                    <label
+                      htmlFor="lp-admin-id"
+                      className="block text-[11px] font-medium mb-1"
+                      style={{ color: 'var(--lp-ink-secondary)' }}
+                    >
+                      Admin ID
+                    </label>
+                    <input
+                      id="lp-admin-id"
+                      type="text"
+                      autoComplete="username"
+                      required
+                      value={adminId}
+                      onChange={(e) => setAdminId(e.target.value)}
+                      placeholder="e.g. proofsnap-admin"
+                      className="w-full px-3 py-2 text-xs rounded-[8px] border lp-focus-ring"
+                      style={{
+                        backgroundColor: 'var(--lp-surface)',
+                        borderColor: 'var(--lp-border-strong)',
+                        color: 'var(--lp-ink)',
+                        minHeight: '38px',
+                      }}
+                    />
+                  </div>
+
+                  {adminStatus?.mode === 'needs_setup' && (
+                    <div>
+                      <label
+                        htmlFor="lp-admin-name"
+                        className="block text-[11px] font-medium mb-1"
+                        style={{ color: 'var(--lp-ink-secondary)' }}
+                      >
+                        Display Name (optional)
+                      </label>
+                      <input
+                        id="lp-admin-name"
+                        type="text"
+                        value={adminDisplayName}
+                        onChange={(e) => setAdminDisplayName(e.target.value)}
+                        placeholder="Master Administrator"
+                        className="w-full px-3 py-2 text-xs rounded-[8px] border lp-focus-ring"
+                        style={{
+                          backgroundColor: 'var(--lp-surface)',
+                          borderColor: 'var(--lp-border-strong)',
+                          color: 'var(--lp-ink)',
+                          minHeight: '38px',
+                        }}
+                      />
+                    </div>
+                  )}
+
+                  <div>
+                    <label
+                      htmlFor="lp-admin-password"
+                      className="block text-[11px] font-medium mb-1"
+                      style={{ color: 'var(--lp-ink-secondary)' }}
+                    >
+                      Password
+                    </label>
+                    <input
+                      id="lp-admin-password"
+                      type="password"
+                      autoComplete={
+                        adminStatus?.mode === 'needs_setup' ? 'new-password' : 'current-password'
+                      }
+                      required
+                      value={adminPassword}
+                      onChange={(e) => setAdminPassword(e.target.value)}
+                      placeholder={
+                        adminStatus?.mode === 'needs_setup'
+                          ? 'Minimum 8 characters'
+                          : 'Enter Master Admin password'
+                      }
+                      className="w-full px-3 py-2 text-xs rounded-[8px] border lp-focus-ring"
+                      style={{
+                        backgroundColor: 'var(--lp-surface)',
+                        borderColor: 'var(--lp-border-strong)',
+                        color: 'var(--lp-ink)',
+                        minHeight: '38px',
+                      }}
+                    />
+                  </div>
+
+                  {adminStatus?.mode === 'needs_setup' && (
+                    <div>
+                      <label
+                        htmlFor="lp-admin-confirm"
+                        className="block text-[11px] font-medium mb-1"
+                        style={{ color: 'var(--lp-ink-secondary)' }}
+                      >
+                        Confirm Password
+                      </label>
+                      <input
+                        id="lp-admin-confirm"
+                        type="password"
+                        autoComplete="new-password"
+                        required
+                        value={adminConfirmPassword}
+                        onChange={(e) => setAdminConfirmPassword(e.target.value)}
+                        placeholder="Re-enter Master Admin password"
+                        className="w-full px-3 py-2 text-xs rounded-[8px] border lp-focus-ring"
+                        style={{
+                          backgroundColor: 'var(--lp-surface)',
+                          borderColor: 'var(--lp-border-strong)',
+                          color: 'var(--lp-ink)',
+                          minHeight: '38px',
+                        }}
+                      />
+                    </div>
+                  )}
+
+                  {adminError && (
+                    <div
+                      role="alert"
+                      className="p-2.5 rounded-[8px] border text-[11px] leading-relaxed flex items-start gap-1.5"
+                      style={{
+                        backgroundColor: 'var(--lp-danger-bg)',
+                        borderColor: 'var(--lp-danger-border)',
+                        color: 'var(--lp-danger)',
+                      }}
+                    >
+                      <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                      <span>{adminError}</span>
+                    </div>
+                  )}
+
+                  <button
+                    type="submit"
+                    disabled={disabled || adminBusy}
+                    className="w-full py-2.5 px-3 text-xs font-semibold rounded-[8px] flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-60 lp-focus-ring"
+                    style={{
+                      backgroundColor: 'var(--lp-cta-primary-bg)',
+                      color: 'var(--lp-cta-primary-ink)',
+                      minHeight: '40px',
+                    }}
+                  >
+                    <span>
+                      {adminBusy
+                        ? 'Verifying Credentials…'
+                        : adminStatus?.mode === 'needs_setup'
+                          ? 'Create Master Admin & Enter'
+                          : 'Sign In as Master Admin'}
+                    </span>
+                    <ArrowRight className="w-3.5 h-3.5 shrink-0" />
+                  </button>
+                </form>
+              )}
             </div>
           )}
         </div>

@@ -1018,10 +1018,12 @@ export const SupportMascotWidget: React.FC<SupportMascotWidgetProps> = ({
                       <div className="flex items-center gap-2">
                         <CheckCircle2 className="w-4 h-4 shrink-0" />
                         <span>
-                          Saved your {feedbackSaved.rating}/5 rating! Synced to Profile &amp; Chief&apos;s Swarm queue.
+                          {profile?.role === 'admin'
+                            ? `Saved your ${feedbackSaved.rating}/5 rating! Synced to Profile & Chief's Swarm queue.`
+                            : `Saved your ${feedbackSaved.rating}/5 rating! Thank you for helping improve ProofSnap.`}
                         </span>
                       </div>
-                      {onNavigate && (
+                      {profile?.role === 'admin' && onNavigate && (
                         <button
                           type="button"
                           onClick={() => {

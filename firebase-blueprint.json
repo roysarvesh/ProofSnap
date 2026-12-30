@@ -40,6 +40,12 @@
         "tenantIds": { "type": "array" },
         "tenantEmails": { "type": "array" },
         "participantIds": { "type": "array" },
+        "verificationStatus": { "type": "string", "enum": ["pending_review", "verified", "changes_requested", "suspended"] },
+        "verificationNote": { "type": "string", "maxLength": 1200 },
+        "verifiedByUid": { "type": "string", "maxLength": 128 },
+        "verifiedByName": { "type": "string", "maxLength": 120 },
+        "verifiedAt": { "type": "string", "maxLength": 64 },
+        "verificationChecklist": { "type": "object" },
         "isDemo": { "type": "boolean" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -497,6 +503,8 @@
         "description": { "type": "string", "minLength": 5, "maxLength": 2000 },
         "aiSummary": { "type": "string", "maxLength": 600 },
         "status": { "type": "string", "enum": ["open", "in_progress", "resolved"] },
+        "adminResolutionNote": { "type": "string", "maxLength": 1500 },
+        "resolvedByName": { "type": "string", "maxLength": 120 },
         "isDemo": { "type": "boolean" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }

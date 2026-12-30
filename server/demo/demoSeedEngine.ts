@@ -38,6 +38,7 @@ import { compareRoomPhotographs } from '../vision/comparisonEngine';
 import { analyzeImageTrust, injectJpegMetadataSegments } from '../trust/imageTrustAnalyzer';
 import { createHashChainedEvent, verifyAuditChain } from '../trust/auditChain';
 import { generateAllTenSampleReports } from '../reports/sampleReportGenerators';
+import { getAdminUserProfile } from '../security/adminAuth';
 import {
   buildSeededDemoAnnexures,
   buildSeededDemoDeposits,
@@ -347,6 +348,9 @@ export async function seedCompleteDemoDataset(): Promise<DemoStoreState> {
       name: 'Green Residency',
       address: 'Sector 45, Gurugram, Haryana',
       unitNumber: 'Tower B, Flat 604',
+      country: 'India',
+      timezone: 'Asia/Kolkata',
+      defaultCurrency: 'INR',
       propertyType: 'apartment',
       bhkLabel: '2 BHK Apartment',
       occupancyStatus: 'Occupied',
@@ -358,6 +362,17 @@ export async function seedCompleteDemoDataset(): Promise<DemoStoreState> {
       tenantIds: [arjun.uid],
       tenantEmails: [arjun.email],
       participantIds: [lld.uid, mgr.uid, arjun.uid],
+      verificationStatus: 'verified',
+      verificationNote: 'Ownership deed, address, tenant roster, and move-in baseline photos manually verified.',
+      verifiedByUid: 'admin_master_root',
+      verifiedByName: 'Master Administrator',
+      verifiedAt: '2026-10-02T09:15:00+05:30',
+      verificationChecklist: {
+        addressVerified: true,
+        ownershipVerified: true,
+        photosBaselineChecked: true,
+        tenantRosterChecked: true,
+      },
       isDemo: true,
       demoLabel: DEMO_LABEL,
       createdAt: '2026-09-25T10:00:00+05:30',
@@ -369,6 +384,9 @@ export async function seedCompleteDemoDataset(): Promise<DemoStoreState> {
       name: 'Skyline Heights',
       address: 'Sector 62, Noida, Uttar Pradesh',
       unitNumber: 'Wing A, Flat 1202',
+      country: 'India',
+      timezone: 'Asia/Kolkata',
+      defaultCurrency: 'INR',
       propertyType: 'apartment',
       bhkLabel: '3 BHK Apartment',
       occupancyStatus: 'Occupied',
@@ -380,6 +398,17 @@ export async function seedCompleteDemoDataset(): Promise<DemoStoreState> {
       tenantIds: [priya.uid],
       tenantEmails: [priya.email],
       participantIds: [lld.uid, mgr.uid, priya.uid],
+      verificationStatus: 'verified',
+      verificationNote: 'Allotted flat details, lease roster, and pre-existing wall mark baseline verified.',
+      verifiedByUid: 'admin_master_root',
+      verifiedByName: 'Master Administrator',
+      verifiedAt: '2026-09-16T14:20:00+05:30',
+      verificationChecklist: {
+        addressVerified: true,
+        ownershipVerified: true,
+        photosBaselineChecked: true,
+        tenantRosterChecked: true,
+      },
       isDemo: true,
       demoLabel: DEMO_LABEL,
       createdAt: '2026-09-10T09:30:00+05:30',
@@ -391,6 +420,9 @@ export async function seedCompleteDemoDataset(): Promise<DemoStoreState> {
       name: 'Urban Nest',
       address: 'Sector 12, Dwarka, New Delhi',
       unitNumber: 'Flat 305',
+      country: 'India',
+      timezone: 'Asia/Kolkata',
+      defaultCurrency: 'INR',
       propertyType: 'apartment',
       bhkLabel: '1 BHK Apartment',
       occupancyStatus: 'Vacant',
@@ -401,6 +433,14 @@ export async function seedCompleteDemoDataset(): Promise<DemoStoreState> {
       tenantIds: [],
       tenantEmails: [],
       participantIds: [lld.uid, mgr.uid],
+      verificationStatus: 'pending_review',
+      verificationNote: 'Awaiting manual verification of updated balcony glass turnover photos and unit address.',
+      verificationChecklist: {
+        addressVerified: true,
+        ownershipVerified: true,
+        photosBaselineChecked: false,
+        tenantRosterChecked: false,
+      },
       isDemo: true,
       demoLabel: DEMO_LABEL,
       createdAt: '2026-08-20T11:00:00+05:30',
@@ -412,6 +452,9 @@ export async function seedCompleteDemoDataset(): Promise<DemoStoreState> {
       name: 'Maple Residency',
       address: 'Indirapuram, Ghaziabad, Uttar Pradesh',
       unitNumber: 'Tower C, Flat 803',
+      country: 'India',
+      timezone: 'Asia/Kolkata',
+      defaultCurrency: 'INR',
       propertyType: 'apartment',
       bhkLabel: '2 BHK Apartment',
       occupancyStatus: 'Inspection Pending',
@@ -422,6 +465,17 @@ export async function seedCompleteDemoDataset(): Promise<DemoStoreState> {
       tenantIds: [],
       tenantEmails: [],
       participantIds: [lld.uid, mgr.uid],
+      verificationStatus: 'changes_requested',
+      verificationNote: 'Confirm complete pin code and attach clean wide-angle kitchen baseline before activating lease annexures.',
+      verifiedByUid: 'admin_master_root',
+      verifiedByName: 'Master Administrator',
+      verifiedAt: '2026-11-21T10:05:00+05:30',
+      verificationChecklist: {
+        addressVerified: false,
+        ownershipVerified: true,
+        photosBaselineChecked: false,
+        tenantRosterChecked: true,
+      },
       isDemo: true,
       demoLabel: DEMO_LABEL,
       createdAt: '2026-09-01T10:15:00+05:30',
@@ -433,6 +487,9 @@ export async function seedCompleteDemoDataset(): Promise<DemoStoreState> {
       name: 'Lakeview Homes',
       address: 'Sector Omega II, Greater Noida',
       unitNumber: 'Villa Apt 401',
+      country: 'India',
+      timezone: 'Asia/Kolkata',
+      defaultCurrency: 'INR',
       propertyType: 'apartment',
       bhkLabel: '3 BHK Apartment',
       occupancyStatus: 'Vacant',
@@ -443,6 +500,14 @@ export async function seedCompleteDemoDataset(): Promise<DemoStoreState> {
       tenantIds: [],
       tenantEmails: [],
       participantIds: [lld.uid, mgr.uid],
+      verificationStatus: 'pending_review',
+      verificationNote: 'Flagged for manual admin check due to suspicious edited photo in turnover inspection INSP-010.',
+      verificationChecklist: {
+        addressVerified: true,
+        ownershipVerified: false,
+        photosBaselineChecked: false,
+        tenantRosterChecked: false,
+      },
       isDemo: true,
       demoLabel: DEMO_LABEL,
       createdAt: '2026-09-05T12:00:00+05:30',
@@ -1797,9 +1862,109 @@ export async function ensureDemoDatasetLoaded(): Promise<DemoStoreState> {
     needsPersist = true;
   }
 
-  // Re-sign image/heatmap/report URLs with the active runtime signing secret
+  // Backfill manual verification status on pre-existing demo_data/properties.json
+  const seededVerificationDefaults: Record<
+    string,
+    Pick<
+      Property,
+      | 'verificationStatus'
+      | 'verificationNote'
+      | 'verifiedByUid'
+      | 'verifiedByName'
+      | 'verifiedAt'
+      | 'verificationChecklist'
+      | 'country'
+      | 'timezone'
+      | 'defaultCurrency'
+    >
+  > = {
+    'PROP-001': {
+      country: 'India',
+      timezone: 'Asia/Kolkata',
+      defaultCurrency: 'INR',
+      verificationStatus: 'verified',
+      verificationNote: 'Ownership deed, address, tenant roster, and move-in baseline photos manually verified.',
+      verifiedByUid: 'admin_master_root',
+      verifiedByName: 'Master Administrator',
+      verifiedAt: '2026-10-02T09:15:00+05:30',
+      verificationChecklist: {
+        addressVerified: true,
+        ownershipVerified: true,
+        photosBaselineChecked: true,
+        tenantRosterChecked: true,
+      },
+    },
+    'PROP-002': {
+      country: 'India',
+      timezone: 'Asia/Kolkata',
+      defaultCurrency: 'INR',
+      verificationStatus: 'verified',
+      verificationNote: 'Allotted flat details, lease roster, and pre-existing wall mark baseline verified.',
+      verifiedByUid: 'admin_master_root',
+      verifiedByName: 'Master Administrator',
+      verifiedAt: '2026-09-16T14:20:00+05:30',
+      verificationChecklist: {
+        addressVerified: true,
+        ownershipVerified: true,
+        photosBaselineChecked: true,
+        tenantRosterChecked: true,
+      },
+    },
+    'PROP-003': {
+      country: 'India',
+      timezone: 'Asia/Kolkata',
+      defaultCurrency: 'INR',
+      verificationStatus: 'pending_review',
+      verificationNote: 'Awaiting manual verification of updated balcony glass turnover photos and unit address.',
+      verificationChecklist: {
+        addressVerified: true,
+        ownershipVerified: true,
+        photosBaselineChecked: false,
+        tenantRosterChecked: false,
+      },
+    },
+    'PROP-004': {
+      country: 'India',
+      timezone: 'Asia/Kolkata',
+      defaultCurrency: 'INR',
+      verificationStatus: 'changes_requested',
+      verificationNote: 'Confirm complete pin code and attach clean wide-angle kitchen baseline before activating lease annexures.',
+      verifiedByUid: 'admin_master_root',
+      verifiedByName: 'Master Administrator',
+      verifiedAt: '2026-11-21T10:05:00+05:30',
+      verificationChecklist: {
+        addressVerified: false,
+        ownershipVerified: true,
+        photosBaselineChecked: false,
+        tenantRosterChecked: true,
+      },
+    },
+    'PROP-005': {
+      country: 'India',
+      timezone: 'Asia/Kolkata',
+      defaultCurrency: 'INR',
+      verificationStatus: 'pending_review',
+      verificationNote: 'Flagged for manual admin check due to suspicious edited photo in turnover inspection INSP-010.',
+      verificationChecklist: {
+        addressVerified: true,
+        ownershipVerified: false,
+        photosBaselineChecked: false,
+        tenantRosterChecked: false,
+      },
+    },
+  };
+
   for (const prop of properties) {
     prop.coverImageUrl = createSignedFileUrl('demo_image', 'cover_exterior.jpg', 3600 * 24 * 30).url;
+    if (!prop.verificationStatus) {
+      const def = seededVerificationDefaults[prop.id];
+      if (def) {
+        Object.assign(prop, def);
+      } else {
+        prop.verificationStatus = 'pending_review';
+      }
+      needsPersist = true;
+    }
   }
   for (const im of images) {
     im.fileUrl = createSignedFileUrl('demo_image', im.storageKey, 3600 * 24 * 30).url;
@@ -1944,10 +2109,50 @@ export function getEffectiveDemoUserProfile(state: DemoStoreState, uid: string):
 }
 
 /**
- * Filters Demo Store strictly to records authorized for the authenticated demo user.
- * Enforces identical per-property boundaries between tenants, landlords, and managers.
+ * Filters Demo Store strictly to records authorized for the authenticated user.
+ * Enforces identical per-property boundaries between tenants, landlords, and managers,
+ * while granting Master Admin full unrestricted visibility across every property and module.
  */
-export function filterDemoWorkspaceForUser(state: DemoStoreState, uid: string) {
+export function filterDemoWorkspaceForUser(
+  state: DemoStoreState,
+  uid: string,
+  isAdmin = false,
+) {
+  if (isAdmin) {
+    const adminProfile = getAdminUserProfile(state.profileOverrides?.[uid]);
+    const allUsers: UserProfile[] = [
+      adminProfile,
+      ...state.users
+        .map((acc) => getEffectiveDemoUserProfile(state, acc.uid))
+        .filter((u): u is UserProfile => Boolean(u)),
+    ];
+    return {
+      users: allUsers,
+      properties: state.properties,
+      rooms: state.rooms,
+      inspections: state.inspections,
+      images: state.images,
+      findings: state.findings,
+      evidenceRecords: state.evidenceRecords,
+      comments: state.comments,
+      disputes: state.disputes,
+      agentRuns: state.agentRuns,
+      agentEvents: state.agentEvents,
+      reports: state.reports,
+      deposits: state.deposits,
+      annexureLinks: state.annexureLinks,
+      insuranceClaims: state.insuranceClaims,
+      payoutAccounts: state.payoutAccounts,
+      rentTransactions: state.rentTransactions,
+      supportCases: state.supportCases || [],
+      supportFeedback: state.supportFeedback || [],
+      profile: adminProfile,
+      auditLogs: state.auditLogs,
+      auditVerification: state.auditVerification,
+      invitedProperties: [] as Property[],
+    };
+  }
+
   const authorizedProperties = state.properties.filter((p) => p.participantIds.includes(uid));
   const propIds = new Set(authorizedProperties.map((p) => p.id));
 

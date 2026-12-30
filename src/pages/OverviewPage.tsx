@@ -652,9 +652,11 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <p className="text-xs font-mono text-[#9A742E] font-medium">
-            {profile.role === 'property_manager'
-              ? 'Property Manager Command Center'
-              : 'Landlord Evidence Command Center'}
+            {profile.role === 'admin'
+              ? 'Master Administrator Command Center'
+              : profile.role === 'property_manager'
+                ? 'Property Manager Command Center'
+                : 'Landlord Evidence Command Center'}
           </p>
           <h1 className="mt-1 text-3xl font-medium text-[#0E0E11] tracking-tight font-editorial">
             Portfolio Evidence &amp; Trust Overview

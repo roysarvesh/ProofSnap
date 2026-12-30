@@ -18,9 +18,9 @@ const AskCfoSchema = z.object({
 
 async function loadScopedCfoInput(req: express.Request): Promise<CfoPortfolioInput> {
   const user = req.authUser!;
-  if (user.isDemo) {
+  if (user.isDemo || user.isAdmin) {
     const state = await ensureDemoDatasetLoaded();
-    const filtered = filterDemoWorkspaceForUser(state, user.uid);
+    const filtered = filterDemoWorkspaceForUser(state, user.uid, Boolean(user.isAdmin));
     return {
       properties: filtered.properties,
       rentTransactions: filtered.rentTransactions,
@@ -30,7 +30,7 @@ async function loadScopedCfoInput(req: express.Request): Promise<CfoPortfolioInp
       findings: filtered.findings,
       auditVerification: verifyAuditChain(state.auditLogs),
       actorName: user.name || user.email,
-      actorRole: user.role || 'landlord',
+      actorRole: user.role || 'admin',
     };
   }
 

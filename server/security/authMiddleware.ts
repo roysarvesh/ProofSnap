@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { UserRole } from '../../src/types/domain';
 import { verifyDemoSessionToken } from '../demo/demoSession';
+import { verifyAdminSessionToken } from './adminAuth';
 
 export interface AuthenticatedUser {
   uid: string;
@@ -12,6 +13,7 @@ export interface AuthenticatedUser {
   name?: string;
   role?: UserRole;
   isDemo?: boolean;
+  isAdmin?: boolean;
 }
 
 declare global {
@@ -41,6 +43,32 @@ const FIREBASE_JWKS = createRemoteJWKSet(
 
 export const ADMIN_EMAIL = 'sarveshkumarroy007@gmail.com';
 
+export type WorkspaceStoreAuthUser = AuthenticatedUser & { readonly __wsStore: true };
+
+export function isAdminAuthUser(user?: AuthenticatedUser | null): boolean {
+  if (!user) return false;
+  if (user.isAdmin === true || user.role === 'admin') return true;
+  if (!user.isDemo && user.emailVerified && user.email.toLowerCase() === ADMIN_EMAIL.toLowerCase()) {
+    return true;
+  }
+  return false;
+}
+
+export function isWorkspaceStoreUser(
+  user?: AuthenticatedUser | null,
+): user is WorkspaceStoreAuthUser {
+  return Boolean(user && (user.isDemo || user.isAdmin));
+}
+
+export function canAccessWorkspaceProperty(
+  property: { participantIds: string[] } | undefined | null,
+  user?: AuthenticatedUser | null,
+): boolean {
+  if (!property || !user) return false;
+  if (isAdminAuthUser(user)) return true;
+  return property.participantIds.includes(user.uid);
+}
+
 export async function verifyFirebaseBearerToken(token: string): Promise<AuthenticatedUser> {
   const { payload } = await jwtVerify(token, FIREBASE_JWKS, {
     issuer: `https://securetoken.google.com/${projectId}`,
@@ -56,7 +84,16 @@ export async function verifyFirebaseBearerToken(token: string): Promise<Authenti
     throw new Error('Verified Firebase user identity required.');
   }
 
-  return { uid, email, emailVerified, name, isDemo: false };
+  const isFounderAdmin = email.toLowerCase() === ADMIN_EMAIL.toLowerCase();
+  return {
+    uid,
+    email,
+    emailVerified,
+    name,
+    role: isFounderAdmin ? 'admin' : undefined,
+    isDemo: false,
+    isAdmin: isFounderAdmin,
+  };
 }
 
 function extractBearerToken(req: Request): string | null {
@@ -86,6 +123,24 @@ export async function requireFirebaseAuth(
       res.status(403).json({ error: 'Demo sessions cannot access production-only endpoints.' });
       return;
     }
+    if (token.startsWith('admin.')) {
+      const adminPayload = verifyAdminSessionToken(token);
+      if (!adminPayload) {
+        res.status(401).json({ error: 'Admin session is invalid or expired.' });
+        return;
+      }
+      req.authUser = {
+        uid: adminPayload.uid,
+        email: adminPayload.email,
+        emailVerified: true,
+        name: adminPayload.name,
+        role: 'admin',
+        isDemo: false,
+        isAdmin: true,
+      };
+      next();
+      return;
+    }
     req.authUser = await verifyFirebaseBearerToken(token);
     next();
   } catch (err) {
@@ -96,7 +151,7 @@ export async function requireFirebaseAuth(
 }
 
 /**
- * Accepts either a verified Firebase Auth ID token (production scope)
+ * Accepts a verified Admin ID/Pass token, a verified Firebase Auth ID token (production scope),
  * OR a signed Demo Mode sandbox token (strictly isolated to demo_data/).
  */
 export async function requireAuthOrDemo(
@@ -108,6 +163,24 @@ export async function requireAuthOrDemo(
     const token = extractBearerToken(req);
     if (!token) {
       res.status(401).json({ error: 'Missing Authorization Bearer token.' });
+      return;
+    }
+    if (token.startsWith('admin.')) {
+      const adminPayload = verifyAdminSessionToken(token);
+      if (!adminPayload) {
+        res.status(401).json({ error: 'Admin session is invalid or expired.' });
+        return;
+      }
+      req.authUser = {
+        uid: adminPayload.uid,
+        email: adminPayload.email,
+        emailVerified: true,
+        name: adminPayload.name,
+        role: 'admin',
+        isDemo: false,
+        isAdmin: true,
+      };
+      next();
       return;
     }
     if (token.startsWith('demo.')) {
@@ -123,6 +196,7 @@ export async function requireAuthOrDemo(
         name: demoAcc.name,
         role: demoAcc.role,
         isDemo: true,
+        isAdmin: false,
       };
       next();
       return;
@@ -136,16 +210,60 @@ export async function requireAuthOrDemo(
   }
 }
 
-export async function requireAdminFirebaseAuth(
+/**
+ * Strictly requires Master Administrator privileges — either via the dedicated
+ * Admin ID/Password profile (`admin.*` Bearer token) OR the verified Founder Admin
+ * Firebase Auth account. Rejects all tenants, landlords, property managers, and demo roles with 403.
+ */
+export async function requireAdminAuth(
   req: Request,
   res: Response,
   next: NextFunction,
 ): Promise<void> {
-  await requireFirebaseAuth(req, res, () => {
-    if (req.authUser?.email.toLowerCase() !== ADMIN_EMAIL.toLowerCase()) {
-      res.status(403).json({ error: 'Administrator privileges required.' });
+  try {
+    const token = extractBearerToken(req);
+    if (!token) {
+      res.status(401).json({ error: 'Administrator authentication required.' });
       return;
     }
+    if (token.startsWith('admin.')) {
+      const adminPayload = verifyAdminSessionToken(token);
+      if (!adminPayload) {
+        res.status(401).json({ error: 'Admin session is invalid or expired.' });
+        return;
+      }
+      req.authUser = {
+        uid: adminPayload.uid,
+        email: adminPayload.email,
+        emailVerified: true,
+        name: adminPayload.name,
+        role: 'admin',
+        isDemo: false,
+        isAdmin: true,
+      };
+      next();
+      return;
+    }
+    if (token.startsWith('demo.')) {
+      res.status(403).json({
+        error: 'Administrator privileges required. Agent Swarm and Admin controls are restricted to Master Admin.',
+      });
+      return;
+    }
+    const fbUser = await verifyFirebaseBearerToken(token);
+    if (!isAdminAuthUser(fbUser)) {
+      res.status(403).json({
+        error: 'Administrator privileges required. Agent Swarm and Admin controls are restricted to Master Admin.',
+      });
+      return;
+    }
+    req.authUser = fbUser;
     next();
-  });
+  } catch (err) {
+    res.status(401).json({
+      error: err instanceof Error ? err.message : 'Invalid or expired administrator token.',
+    });
+  }
 }
+
+export const requireAdminFirebaseAuth = requireAdminAuth;

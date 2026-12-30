@@ -148,6 +148,7 @@ export async function updateUserProfile(
 // Scoped Workspace Loader (Quota-Efficient Bounded Queries)
 // ------------------------------------------------------------------
 export interface WorkspaceData {
+  users?: UserProfile[];
   properties: Property[];
   rooms: Room[];
   inspections: Inspection[];
@@ -170,14 +171,20 @@ export interface WorkspaceData {
   invitedProperties: Property[];
 }
 
-export async function loadWorkspaceData(uid: string, email: string): Promise<WorkspaceData> {
+export async function loadWorkspaceData(
+  uid: string,
+  email: string,
+  isAdmin = false,
+): Promise<WorkspaceData> {
   const fetchScoped = async <T>(colName: string, cap = 100): Promise<T[]> => {
     try {
-      const q = query(
-        collection(db, colName),
-        where('participantIds', 'array-contains', uid),
-        limit(cap),
-      );
+      const q = isAdmin
+        ? query(collection(db, colName), limit(cap))
+        : query(
+            collection(db, colName),
+            where('participantIds', 'array-contains', uid),
+            limit(cap),
+          );
       const snap = await getDocs(q);
       return snap.docs.map((d) => d.data() as T);
     } catch (error) {
@@ -187,13 +194,25 @@ export async function loadWorkspaceData(uid: string, email: string): Promise<Wor
 
   const fetchOwnerScoped = async <T>(colName: string, cap = 50): Promise<T[]> => {
     try {
-      const q = query(
-        collection(db, colName),
-        where('userId', '==', uid),
-        limit(cap),
-      );
+      const q = isAdmin
+        ? query(collection(db, colName), limit(cap))
+        : query(
+            collection(db, colName),
+            where('userId', '==', uid),
+            limit(cap),
+          );
       const snap = await getDocs(q);
       return snap.docs.map((d) => d.data() as T);
+    } catch {
+      return [];
+    }
+  };
+
+  const fetchAllUsersForAdmin = async (): Promise<UserProfile[]> => {
+    if (!isAdmin) return [];
+    try {
+      const snap = await getDocs(query(collection(db, 'users'), limit(100)));
+      return snap.docs.map((d) => d.data() as UserProfile);
     } catch {
       return [];
     }
@@ -217,6 +236,7 @@ export async function loadWorkspaceData(uid: string, email: string): Promise<Wor
   };
 
   const [
+    users,
     properties,
     rooms,
     inspections,
@@ -238,9 +258,10 @@ export async function loadWorkspaceData(uid: string, email: string): Promise<Wor
     auditLogs,
     invitedProperties,
   ] = await Promise.all([
-    fetchScoped<Property>('properties', 50),
-    fetchScoped<Room>('rooms', 120),
-    fetchScoped<Inspection>('inspections', 100),
+    fetchAllUsersForAdmin(),
+    fetchScoped<Property>('properties', isAdmin ? 120 : 50),
+    fetchScoped<Room>('rooms', 150),
+    fetchScoped<Inspection>('inspections', isAdmin ? 150 : 100),
     fetchScoped<InspectionImage>('inspection_images', 150),
     fetchScoped<VisualFinding>('visual_findings', 150),
     fetchScoped<EvidenceRecord>('evidence_records', 60),
@@ -249,18 +270,19 @@ export async function loadWorkspaceData(uid: string, email: string): Promise<Wor
     fetchScoped<Comment>('comments', 150),
     fetchScoped<Dispute>('disputes', 100),
     fetchScoped<InspectionReport>('reports', 80),
-    fetchScoped<SecurityDepositLedger>('security_deposits', 60),
+    fetchScoped<SecurityDepositLedger>('security_deposits', isAdmin ? 120 : 60),
     fetchScoped<AnnexureLink>('annexure_links', 80),
-    fetchScoped<InsuranceClaimCase>('insurance_claims', 60),
+    fetchScoped<InsuranceClaimCase>('insurance_claims', isAdmin ? 100 : 60),
     fetchScoped<PayoutAccount>('payout_accounts', 80),
-    fetchScoped<RentTransaction>('rent_transactions', 120),
-    fetchOwnerScoped<SupportCase>('support_cases', 50),
-    fetchOwnerScoped<SupportFeedback>('support_feedback', 50),
+    fetchScoped<RentTransaction>('rent_transactions', isAdmin ? 150 : 120),
+    fetchOwnerScoped<SupportCase>('support_cases', isAdmin ? 100 : 50),
+    fetchOwnerScoped<SupportFeedback>('support_feedback', isAdmin ? 100 : 50),
     fetchScoped<AuditLog>('audit_logs', 150),
     fetchInvitedProperties(),
   ]);
 
   return {
+    users,
     properties,
     rooms,
     inspections,
@@ -1639,6 +1661,82 @@ export async function createSupportFeedbackFirestore(params: {
   }
 }
 
+export async function verifyPropertyFirestore(params: {
+  property: Property;
+  actorUid: string;
+  actorName: string;
+  verificationStatus: NonNullable<Property['verificationStatus']>;
+  verificationNote?: string;
+  verificationChecklist?: Property['verificationChecklist'];
+  name?: string;
+  address?: string;
+  unitNumber?: string;
+  propertyType?: Property['propertyType'];
+  country?: string;
+  timezone?: string;
+}): Promise<void> {
+  const nowIso = new Date().toISOString();
+  const updates = stripUndefined({
+    name: params.name?.trim().slice(0, 160),
+    address: params.address?.trim().slice(0, 300),
+    unitNumber: params.unitNumber !== undefined ? params.unitNumber.trim().slice(0, 40) : undefined,
+    propertyType: params.propertyType,
+    country: params.country !== undefined ? params.country.trim().slice(0, 80) : undefined,
+    timezone: params.timezone !== undefined ? params.timezone.trim().slice(0, 64) : undefined,
+    verificationStatus: params.verificationStatus,
+    verificationNote: params.verificationNote?.trim().slice(0, 1200),
+    verificationChecklist: params.verificationChecklist,
+    verifiedByUid: params.actorUid,
+    verifiedByName: params.actorName.trim().slice(0, 120),
+    verifiedAt: nowIso,
+    updatedAt: serverTimestamp(),
+  });
+  try {
+    await updateDoc(doc(db, 'properties', params.property.id), updates);
+    await appendAuditLog({
+      property: params.property,
+      actorUid: params.actorUid,
+      action:
+        params.verificationStatus === 'verified'
+          ? 'ADMIN_PROPERTY_VERIFIED'
+          : params.verificationStatus === 'changes_requested'
+            ? 'ADMIN_PROPERTY_CHANGES_REQUESTED'
+            : params.verificationStatus === 'suspended'
+              ? 'ADMIN_PROPERTY_SUSPENDED'
+              : 'ADMIN_PROPERTY_RESET_REVIEW',
+      entityType: 'property',
+      entityId: params.property.id,
+      summary: `Admin set ${params.name || params.property.name} verification to ${params.verificationStatus}${
+        params.verificationNote ? ` — ${params.verificationNote}` : ''
+      }.`,
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `properties/${params.property.id}`);
+  }
+}
+
+export async function updateSupportCaseAdminFirestore(params: {
+  caseId: string;
+  status: SupportCase['status'];
+  adminResolutionNote?: string;
+  resolvedByName: string;
+}): Promise<void> {
+  try {
+    await updateDoc(
+      doc(db, 'support_cases', params.caseId),
+      stripUndefined({
+        status: params.status,
+        adminResolutionNote: params.adminResolutionNote?.trim().slice(0, 1500),
+        resolvedByName: params.resolvedByName.trim().slice(0, 120),
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `support_cases/${params.caseId}`);
+  }
+}
+
 export type { DepositDeductionCategory };
+
 
 

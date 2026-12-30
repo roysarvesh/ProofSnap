@@ -1,13 +1,15 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowUpRight,
   CalendarClock,
   CheckCircle2,
   Cpu,
+  MessageSquare,
   Pause,
   Play,
   RefreshCw,
   Search,
+  Send,
   ShieldCheck,
   Sliders,
   Star,
@@ -26,6 +28,7 @@ import {
   dispatchSwarmApi,
   fetchSwarmOverview,
   runChiefEvolutionApi,
+  runChiefRoundtableTurnApi,
   submitScenarioRatingApi,
   triggerChiefCampaignTickApi,
   updateChiefCampaignApi,
@@ -84,6 +87,13 @@ export const SwarmCommandPage: React.FC<SwarmCommandPageProps> = ({
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [activeProposal, setActiveProposal] = useState<ChiefUpgradeProposal | null>(null);
   const [activeDispatch, setActiveDispatch] = useState<SwarmDispatchResult | null>(null);
+
+  // Live Chief × Product Manager × User Upgrade Roundtable state
+  const [roundtableInput, setRoundtableInput] = useState('');
+  const [roundtableScenario, setRoundtableScenario] = useState<'auto' | ProductScenarioId>('auto');
+  const [runningRoundtable, setRunningRoundtable] = useState(false);
+  const [continuousRoundtable, setContinuousRoundtable] = useState(false);
+  const runningRoundtableRef = useRef(false);
 
   // Directory filters
   const [wingFilter, setWingFilter] = useState<'all' | SwarmWingId>('all');
@@ -252,6 +262,62 @@ export const SwarmCommandPage: React.FC<SwarmCommandPageProps> = ({
       setTickingCampaign(false);
     }
   };
+
+  const handleRunRoundtableTurn = useCallback(
+    async (opts?: { userPrompt?: string; targetScenario?: ProductScenarioId }) => {
+      if (runningRoundtableRef.current) return;
+      runningRoundtableRef.current = true;
+      setRunningRoundtable(true);
+      setError(null);
+      try {
+        const res = await runChiefRoundtableTurnApi({
+          userPrompt: opts?.userPrompt?.trim() || undefined,
+          targetScenario: opts?.targetScenario,
+          autoApply: true,
+        });
+        setOverview(res.overview);
+        if (res.overview.upgradeHistory.length > 0) {
+          setActiveProposal(res.overview.upgradeHistory[0]);
+        }
+        setNotice(
+          `Round #${res.turn.roundNumber} completed on ${res.turn.scenarioLabel}: Chief shipped ${res.turn.chiefDirector.shippedVersion} live after talking with ${res.turn.userVoice.speaker} and ${res.turn.productManager.speaker}.`,
+        );
+        if (res.turn.chiefDirector.appliedLive) {
+          await onUpgradeApplied?.();
+        }
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Unable to run Chief × PM × User roundtable.');
+        setContinuousRoundtable(false);
+      } finally {
+        runningRoundtableRef.current = false;
+        setRunningRoundtable(false);
+      }
+    },
+    [onUpgradeApplied],
+  );
+
+  const handleSubmitRoundtablePrompt = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const prompt = roundtableInput.trim();
+    if (!prompt || runningRoundtable) return;
+    setRoundtableInput('');
+    await handleRunRoundtableTurn({
+      userPrompt: prompt,
+      targetScenario: roundtableScenario === 'auto' ? undefined : roundtableScenario,
+    });
+  };
+
+  useEffect(() => {
+    if (!continuousRoundtable) return;
+    const intervalId = window.setInterval(() => {
+      if (!runningRoundtableRef.current) {
+        void handleRunRoundtableTurn({
+          targetScenario: roundtableScenario === 'auto' ? undefined : roundtableScenario,
+        });
+      }
+    }, 12_000);
+    return () => window.clearInterval(intervalId);
+  }, [continuousRoundtable, roundtableScenario, handleRunRoundtableTurn]);
 
   const filteredAgents = useMemo(() => {
     if (!overview) return [];
@@ -555,6 +621,260 @@ export const SwarmCommandPage: React.FC<SwarmCommandPageProps> = ({
           </section>
         );
       })()}
+
+      {/* Live Chief × Product Manager × User Upgrade Roundtable */}
+      <section className="bg-white dark:bg-[#111216] border border-[#E6E2D8] dark:border-white/10 rounded-[14px] overflow-hidden">
+        <div className="px-6 py-5 border-b border-[#E6E2D8] dark:border-white/10 flex flex-wrap items-start justify-between gap-4">
+          <div className="space-y-1 min-w-0">
+            <div className="flex flex-wrap items-center gap-2 text-xs font-mono">
+              <MessageSquare className="w-4 h-4 text-[#9A742E] dark:text-[#D6B26E] shrink-0" />
+              <span className="text-[#9A742E] dark:text-[#D6B26E] font-semibold uppercase">
+                Live Upgrade Roundtable · Chief × Product Manager × User
+              </span>
+              <span className="text-[#C8C3B8] dark:text-white/25">·</span>
+              <span className="text-[#686871] dark:text-[#9C9992] tabular-nums">
+                {overview.roundtableTurns.length} round(s) logged
+              </span>
+            </div>
+            <h2 className="text-xl font-medium font-editorial text-[#0E0E11] dark:text-[#F5F3EE]">
+              Continuous Talk-and-Upgrade Studio
+            </h2>
+            <p className="text-xs text-[#43434A] dark:text-[#A3A09A] max-w-3xl">
+              Speak directly to the Chief Evolution Director and Principal Product Manager Maya Lin,
+              or switch on Continuous Mode so Chief continuously interviews users, collects PM
+              acceptance criteria, dispatches all 12 specialist agents, and ships live guardrail
+              upgrades.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              disabled={runningRoundtable}
+              onClick={() =>
+                void handleRunRoundtableTurn({
+                  targetScenario: roundtableScenario === 'auto' ? undefined : roundtableScenario,
+                })
+              }
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-[#F5F3EE] dark:text-[#070708] bg-[#0E0E11] dark:bg-[#D6B26E] hover:opacity-90 disabled:opacity-50 rounded-[9px] whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Zap className="w-3.5 h-3.5 text-[#D6B26E] dark:text-[#070708]" />
+              <span>
+                {runningRoundtable ? 'Chief Talking & Upgrading…' : 'Run Next Autonomous Round'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                const next = !continuousRoundtable;
+                setContinuousRoundtable(next);
+                if (next && !runningRoundtableRef.current) {
+                  void handleRunRoundtableTurn({
+                    targetScenario: roundtableScenario === 'auto' ? undefined : roundtableScenario,
+                  });
+                }
+              }}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-[9px] border whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                continuousRoundtable
+                  ? 'bg-[#0F7652] text-white border-[#0F7652] hover:bg-[#0B5E41]'
+                  : 'bg-white dark:bg-[#181820] text-[#0E0E11] dark:text-[#F5F3EE] border-[#DCD7CC] dark:border-white/15 hover:border-[#9A742E] dark:hover:border-[#D6B26E]'
+              }`}
+            >
+              {continuousRoundtable ? (
+                <Pause className="w-3.5 h-3.5" />
+              ) : (
+                <Play className="w-3.5 h-3.5 text-[#9A742E] dark:text-[#D6B26E]" />
+              )}
+              <span>
+                {continuousRoundtable
+                  ? 'Live Talk & Upgrade Loop: ON (12s)'
+                  : 'Live Talk & Upgrade Loop: OFF'}
+              </span>
+            </button>
+          </div>
+        </div>
+
+        {/* Interactive User Interjection Bar */}
+        <form
+          onSubmit={handleSubmitRoundtablePrompt}
+          className="px-6 py-4 bg-[#FAF9F6] dark:bg-[#0C0C10] border-b border-[#E6E2D8] dark:border-white/10 flex flex-wrap items-center gap-2.5"
+        >
+          <select
+            aria-label="Target product scenario for roundtable"
+            value={roundtableScenario}
+            onChange={(e) => setRoundtableScenario(e.target.value as 'auto' | ProductScenarioId)}
+            className="px-3 py-2 text-xs rounded-[9px] bg-white dark:bg-[#14141A] border border-[#DCD7CC] dark:border-white/15 text-[#0E0E11] dark:text-[#F5F3EE] shrink-0"
+          >
+            <option value="auto">Auto-detect Scenario</option>
+            {overview.scenarioRatings.map((s) => (
+              <option key={s.scenario} value={s.scenario}>
+                {s.label} ({s.averageRating.toFixed(1)}★)
+              </option>
+            ))}
+          </select>
+
+          <input
+            type="text"
+            value={roundtableInput}
+            onChange={(e) => setRoundtableInput(e.target.value)}
+            placeholder="Talk to Chief & PM (e.g. 'Tighten AI-synthetic photo detection on insurance claims and speed up overseas rent alerts')…"
+            className="flex-1 min-w-[240px] px-3.5 py-2 text-xs rounded-[9px] bg-white dark:bg-[#14141A] border border-[#DCD7CC] dark:border-white/15 text-[#0E0E11] dark:text-[#F5F3EE] placeholder:text-[#8E8B84]"
+          />
+
+          <button
+            type="submit"
+            disabled={runningRoundtable || roundtableInput.trim().length < 2}
+            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-[#F5F3EE] dark:text-[#070708] bg-[#0E0E11] dark:bg-[#D6B26E] hover:opacity-90 disabled:opacity-50 rounded-[9px] whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Send className="w-3.5 h-3.5" />
+            <span>Send &amp; Ship Upgrade</span>
+          </button>
+        </form>
+
+        {/* Live 3-Speaker Transcript Feed */}
+        <div className="divide-y divide-[#EFECE6] dark:divide-white/[0.06] max-h-[620px] overflow-y-auto">
+          {overview.roundtableTurns.length === 0 ? (
+            <div className="px-6 py-8 text-center space-y-2">
+              <p className="text-sm font-medium text-[#0E0E11] dark:text-[#F5F3EE]">
+                No Chief × PM × User roundtable sessions recorded yet.
+              </p>
+              <p className="text-xs text-[#686871] dark:text-[#9C9992] max-w-xl mx-auto">
+                Send a message above or click <strong className="text-[#0E0E11] dark:text-[#F5F3EE]">Run Next Autonomous Round</strong> to watch Chief talk with a live user and Principal PM Maya Lin while activating a real runtime guardrail upgrade.
+              </p>
+            </div>
+          ) : (
+            overview.roundtableTurns.map((turn) => (
+              <article key={turn.id} className="px-6 py-5 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono tabular-nums">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-semibold text-[#0E0E11] dark:text-[#F5F3EE]">
+                      ROUND #{turn.roundNumber}
+                    </span>
+                    <span className="text-[#C8C3B8] dark:text-white/25">·</span>
+                    <span className="text-[#9A742E] dark:text-[#D6B26E] font-medium">
+                      {turn.scenarioLabel}
+                    </span>
+                    <span className="text-[#C8C3B8] dark:text-white/25">·</span>
+                    <span className="text-[#0F7652] dark:text-[#45C494] font-semibold">
+                      {turn.chiefDirector.appliedLive
+                        ? `SHIPPED ${turn.chiefDirector.shippedVersion} LIVE`
+                        : `PROPOSED ${turn.chiefDirector.shippedVersion}`}
+                    </span>
+                  </div>
+                  <span className="text-[#686871] dark:text-[#8E8B84]">
+                    {formatTimestamp(turn.createdAt, isDemoSession)} · {turn.modelUsed}
+                  </span>
+                </div>
+
+                <div className="grid lg:grid-cols-3 gap-4">
+                  {/* 1. User Voice */}
+                  <div className="p-4 rounded-[11px] bg-[#FAF9F6] dark:bg-[#16171D] border border-[#E6E2D8] dark:border-white/10 space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="text-[11px] font-mono uppercase text-[#686871] dark:text-[#9C9992]">
+                          User Voice{turn.userInterjection ? ' · Live Interjection' : ''}
+                        </p>
+                        <p className="text-xs font-semibold text-[#0E0E11] dark:text-[#F5F3EE] truncate">
+                          {turn.userVoice.speaker}
+                        </p>
+                        <p className="text-[11px] text-[#686871] dark:text-[#8E8B84] truncate">
+                          {turn.userVoice.role}
+                        </p>
+                      </div>
+                      <span className="text-xs font-mono font-semibold tabular-nums text-[#9A742E] dark:text-[#D6B26E] shrink-0">
+                        {turn.userVoice.rating}/5 ★
+                      </span>
+                    </div>
+                    <p className="text-xs text-[#2E2E35] dark:text-[#DEDBD2] leading-relaxed">
+                      &ldquo;{turn.userVoice.message}&rdquo;
+                    </p>
+                    <p className="text-[11px] text-[#686871] dark:text-[#9C9992] pt-1 border-t border-[#E6E2D8] dark:border-white/[0.06]">
+                      Pain point: {turn.userVoice.painPoint}
+                    </p>
+                  </div>
+
+                  {/* 2. Principal Product Manager */}
+                  <div className="p-4 rounded-[11px] bg-[#FAF9F6] dark:bg-[#16171D] border border-[#E6E2D8] dark:border-white/10 space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="text-[11px] font-mono uppercase text-[#9A742E] dark:text-[#D6B26E]">
+                          Product Manager Review
+                        </p>
+                        <p className="text-xs font-semibold text-[#0E0E11] dark:text-[#F5F3EE] truncate">
+                          {turn.productManager.speaker}
+                        </p>
+                        <p className="text-[11px] text-[#686871] dark:text-[#8E8B84] truncate">
+                          {turn.productManager.role}
+                        </p>
+                      </div>
+                      <span className="text-xs font-mono font-semibold tabular-nums text-[#0E0E11] dark:text-[#F5F3EE] shrink-0">
+                        PM {turn.productManager.scorecardRating}/5 ★
+                      </span>
+                    </div>
+                    <p className="text-xs text-[#2E2E35] dark:text-[#DEDBD2] leading-relaxed">
+                      {turn.productManager.critique}
+                    </p>
+                    <ul className="space-y-1 pt-1 border-t border-[#E6E2D8] dark:border-white/[0.06] text-[11px] text-[#43434A] dark:text-[#B8B5AD]">
+                      {turn.productManager.acceptanceCriteria.map((item, idx) => (
+                        <li key={idx} className="flex items-start gap-1.5">
+                          <CheckCircle2 className="w-3 h-3 text-[#9A742E] dark:text-[#D6B26E] shrink-0 mt-0.5" />
+                          <span>{item}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+
+                  {/* 3. Chief Evolution Director */}
+                  <div className="p-4 rounded-[11px] bg-[#0C0C0F] text-[#F5F3EE] border border-[#D6B26E]/35 space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="text-[11px] font-mono uppercase text-[#D6B26E]">
+                          Chief Evolution Director
+                        </p>
+                        <p className="text-xs font-semibold text-[#F5F3EE] truncate">
+                          {turn.chiefDirector.speaker}
+                        </p>
+                        <p className="text-[11px] text-[#A3A09A] truncate">
+                          {turn.chiefDirector.role}
+                        </p>
+                      </div>
+                      <span className="text-xs font-mono font-semibold tabular-nums text-[#45C494] shrink-0">
+                        {turn.chiefDirector.shippedVersion}
+                      </span>
+                    </div>
+                    <p className="text-xs text-[#DEDBD2] leading-relaxed">
+                      {turn.chiefDirector.decision}
+                    </p>
+                    <ul className="space-y-1 pt-1 border-t border-white/10 text-[11px] text-[#A7F3D0]">
+                      {turn.chiefDirector.policyChanges.map((change, idx) => (
+                        <li key={idx} className="flex items-start gap-1.5">
+                          <ShieldCheck className="w-3 h-3 text-[#45C494] shrink-0 mt-0.5" />
+                          <span>{change}</span>
+                        </li>
+                      ))}
+                    </ul>
+                    <div className="pt-1 border-t border-white/10 text-[11px] text-[#A3A09A] space-y-0.5">
+                      <p>Next focus: {turn.chiefDirector.nextFocus}</p>
+                      {turn.chiefDirector.auditHash && (
+                        <p className="font-mono tabular-nums text-[#D6B26E]">
+                          Audit SHA-256: {turn.chiefDirector.auditHash.slice(0, 16)}…
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {turn.geminiStatus === 'deterministic_only' && turn.geminiError && (
+                  <p className="text-[11px] font-mono text-[#9A742E] dark:text-[#D6B26E]">
+                    Deterministic roundtable mode: {turn.geminiError}
+                  </p>
+                )}
+              </article>
+            ))
+          )}
+        </div>
+      </section>
 
       {/* Scenario Rating Matrix + Submit New User Rating */}
       <section className="grid lg:grid-cols-12 gap-6 items-start">

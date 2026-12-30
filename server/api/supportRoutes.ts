@@ -3,7 +3,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type express from 'express';
 import { z } from 'zod';
-import { requireAuthOrDemo } from '../security/authMiddleware';
+import {
+  isAdminAuthUser,
+  isWorkspaceStoreUser,
+  requireAuthOrDemo,
+} from '../security/authMiddleware';
+import { getAdminUserProfile } from '../security/adminAuth';
 import {
   ensureDemoDatasetLoaded,
   getEffectiveDemoUserProfile,
@@ -184,17 +189,24 @@ export function registerSupportRoutes(router: express.Router): void {
       res.status(401).json({ error: 'Authentication required.' });
       return;
     }
-    if (req.authUser.isDemo) {
+    if (isWorkspaceStoreUser(req.authUser)) {
       const state = await ensureDemoDatasetLoaded();
-      const profile = getEffectiveDemoUserProfile(state, req.authUser.uid);
+      const isAdmin = isAdminAuthUser(req.authUser);
+      const profile = isAdmin
+        ? getAdminUserProfile(state.profileOverrides?.[req.authUser.uid])
+        : getEffectiveDemoUserProfile(state, req.authUser.uid);
       if (!profile) {
-        res.status(404).json({ error: 'Demo user profile not found.' });
+        res.status(404).json({ error: 'User profile not found.' });
         return;
       }
       res.json({
         profile,
-        supportCases: (state.supportCases || []).filter((c) => c.userId === req.authUser!.uid),
-        supportFeedback: (state.supportFeedback || []).filter((f) => f.userId === req.authUser!.uid),
+        supportCases: isAdmin
+          ? state.supportCases || []
+          : (state.supportCases || []).filter((c) => c.userId === req.authUser!.uid),
+        supportFeedback: isAdmin
+          ? state.supportFeedback || []
+          : (state.supportFeedback || []).filter((f) => f.userId === req.authUser!.uid),
       });
       return;
     }
@@ -222,7 +234,7 @@ export function registerSupportRoutes(router: express.Router): void {
       });
       return;
     }
-    if (!req.authUser?.isDemo) {
+    if (!isWorkspaceStoreUser(req.authUser)) {
       res.status(400).json({
         error: 'Production profile updates are saved directly to Firestore.',
       });
@@ -232,8 +244,8 @@ export function registerSupportRoutes(router: express.Router): void {
     const state = await ensureDemoDatasetLoaded();
     const now = new Date().toISOString();
     state.profileOverrides = state.profileOverrides || {};
-    const existing = state.profileOverrides[req.authUser.uid] || {};
-    state.profileOverrides[req.authUser.uid] = {
+    const existing = state.profileOverrides[req.authUser!.uid] || {};
+    state.profileOverrides[req.authUser!.uid] = {
       ...existing,
       displayName: parsed.data.displayName,
       organization: parsed.data.organization ?? existing.organization,
@@ -247,7 +259,9 @@ export function registerSupportRoutes(router: express.Router): void {
       updatedAt: now,
     };
 
-    const updatedProfile = getEffectiveDemoUserProfile(state, req.authUser.uid);
+    const updatedProfile = isAdminAuthUser(req.authUser)
+      ? getAdminUserProfile(state.profileOverrides[req.authUser!.uid])
+      : getEffectiveDemoUserProfile(state, req.authUser!.uid);
     persistDemoStore(state);
     res.json({ profile: updatedProfile });
   });
@@ -260,10 +274,12 @@ export function registerSupportRoutes(router: express.Router): void {
       res.status(401).json({ error: 'Authentication required.' });
       return;
     }
-    if (req.authUser.isDemo) {
+    if (isWorkspaceStoreUser(req.authUser)) {
       const state = await ensureDemoDatasetLoaded();
-      const ownCases = (state.supportCases || []).filter((c) => c.userId === req.authUser!.uid);
-      res.json({ cases: ownCases });
+      const cases = isAdminAuthUser(req.authUser)
+        ? state.supportCases || []
+        : (state.supportCases || []).filter((c) => c.userId === req.authUser!.uid);
+      res.json({ cases });
       return;
     }
     const localCases = readLocalJson<SupportCase[]>('guest_cases.json', []).filter(

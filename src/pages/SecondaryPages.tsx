@@ -1132,16 +1132,25 @@ export const SettingsPage: React.FC<{
           </div>
           <div>
             <label className="block text-xs font-medium text-[#526071] mb-1">Account Role</label>
-            <select
-              disabled={isDemoSession}
-              value={role}
-              onChange={(e) => setRole(e.target.value as UserRole)}
-              className="w-full px-3 py-2 text-sm bg-white border border-[#DCD8CE] rounded-lg focus:outline-none focus:border-[#157F56] disabled:bg-[#F8F7F4]"
-            >
-              <option value="landlord">Landlord</option>
-              <option value="property_manager">Property Manager</option>
-              <option value="tenant">Tenant</option>
-            </select>
+            {profile.role === 'admin' ? (
+              <input
+                type="text"
+                disabled
+                value="Master Administrator (Full Access)"
+                className="w-full px-3 py-2 text-sm bg-[#F8F7F4] text-[#0F1E36] font-medium border border-[#E6E3DC] rounded-lg"
+              />
+            ) : (
+              <select
+                disabled={isDemoSession}
+                value={role}
+                onChange={(e) => setRole(e.target.value as UserRole)}
+                className="w-full px-3 py-2 text-sm bg-white border border-[#DCD8CE] rounded-lg focus:outline-none focus:border-[#157F56] disabled:bg-[#F8F7F4]"
+              >
+                <option value="landlord">Landlord</option>
+                <option value="property_manager">Property Manager</option>
+                <option value="tenant">Tenant</option>
+              </select>
+            )}
           </div>
         </div>
         {!isDemoSession && (

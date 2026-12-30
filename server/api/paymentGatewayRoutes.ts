@@ -2,7 +2,11 @@ import crypto from 'node:crypto';
 import express from 'express';
 import QRCode from 'qrcode';
 import { z } from 'zod';
-import { requireAuthOrDemo } from '../security/authMiddleware';
+import {
+  canAccessWorkspaceProperty,
+  isWorkspaceStoreUser,
+  requireAuthOrDemo,
+} from '../security/authMiddleware';
 import {
   ensureDemoDatasetLoaded,
   persistDemoStore,
@@ -181,10 +185,10 @@ export function registerPaymentGatewayRoutes(router: express.Router): void {
       return;
     }
 
-    if (req.authUser.isDemo) {
+    if (isWorkspaceStoreUser(req.authUser)) {
       const state = await ensureDemoDatasetLoaded();
       const property = state.properties.find((p) => p.id === parsed.data.propertyId);
-      if (!property || !property.participantIds.includes(req.authUser.uid)) {
+      if (!property || !canAccessWorkspaceProperty(property, req.authUser)) {
         res.status(403).json({ error: 'Access denied for this property.' });
         return;
       }
@@ -215,7 +219,7 @@ export function registerPaymentGatewayRoutes(router: express.Router): void {
         payerUid: req.authUser.uid,
         payerName: req.authUser.name || req.authUser.email || 'ProofSnap User',
         payerRole: req.authUser.role || 'tenant',
-        isDemo: Boolean(req.authUser.isDemo),
+        isDemo: isWorkspaceStoreUser(req.authUser),
       });
       res.status(201).json(created);
     } catch (err) {
@@ -239,7 +243,7 @@ export function registerPaymentGatewayRoutes(router: express.Router): void {
         callerUid: req.authUser.uid,
         callerName: req.authUser.name || req.authUser.email || 'ProofSnap User',
         callerRole: req.authUser.role || 'tenant',
-        callerIsDemo: Boolean(req.authUser.isDemo),
+        callerIsDemo: isWorkspaceStoreUser(req.authUser),
       });
       res.json(result);
     } catch (err) {
@@ -265,10 +269,10 @@ export function registerPaymentGatewayRoutes(router: express.Router): void {
     let resolvedPayeeName = parsed.data.payeeName?.trim() || 'ProofSnap Escrow';
     let resolvedNote = parsed.data.note?.trim() || `ProofSnap ${parsed.data.targetType} ${parsed.data.targetId}`;
 
-    if (req.authUser?.isDemo) {
+    if (isWorkspaceStoreUser(req.authUser)) {
       const state = await ensureDemoDatasetLoaded();
       const property = state.properties.find((p) => p.id === parsed.data.propertyId);
-      if (!property || !property.participantIds.includes(req.authUser.uid)) {
+      if (!property || !canAccessWorkspaceProperty(property, req.authUser)) {
         res.status(403).json({ error: 'Access denied for this property.' });
         return;
       }
@@ -384,11 +388,11 @@ export function registerPaymentGatewayRoutes(router: express.Router): void {
           ? `${cardBrand || 'Credit'} Credit Card •••• ${cardLast4}`
           : `${cardBrand || 'Debit'} Debit Card •••• ${cardLast4}`;
 
-    // Demo Mode: settle directly against the isolated server store + hash-chained audit ledger
-    if (req.authUser?.isDemo) {
+    // Demo / Admin workspace: settle directly against the server store + hash-chained audit ledger
+    if (isWorkspaceStoreUser(req.authUser)) {
       const state = await ensureDemoDatasetLoaded();
       const property = state.properties.find((p) => p.id === propertyId);
-      if (!property || !property.participantIds.includes(req.authUser.uid)) {
+      if (!property || !canAccessWorkspaceProperty(property, req.authUser)) {
         res.status(403).json({ error: 'Access denied for this property.' });
         return;
       }

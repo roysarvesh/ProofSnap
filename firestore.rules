@@ -105,7 +105,7 @@ service cloud.firestore {
 
     function isValidProperty(data, propertyId) {
       return data.keys().hasAll(['id', 'ownerId', 'name', 'address', 'propertyType', 'managerIds', 'tenantIds', 'tenantEmails', 'participantIds', 'isDemo', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['id', 'ownerId', 'name', 'address', 'unitNumber', 'propertyType', 'coverImageUrl', 'managerIds', 'tenantIds', 'tenantEmails', 'participantIds', 'isDemo', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'name', 'address', 'unitNumber', 'propertyType', 'country', 'timezone', 'defaultCurrency', 'coverImageUrl', 'managerIds', 'tenantIds', 'tenantEmails', 'participantIds', 'verificationStatus', 'verificationNote', 'verifiedByUid', 'verifiedByName', 'verifiedAt', 'verificationChecklist', 'isDemo', 'createdAt', 'updatedAt'])
         && data.id == propertyId
         && isValidId(data.id)
         && isValidId(data.ownerId)
@@ -113,12 +113,28 @@ service cloud.firestore {
         && isNonEmptyString(data.address, 300)
         && isOptionalString(data, 'unitNumber', 40)
         && data.propertyType in ['apartment', 'house', 'condo', 'townhouse', 'commercial']
+        && isOptionalString(data, 'country', 80)
+        && isOptionalString(data, 'timezone', 64)
+        && (!('defaultCurrency' in data) || data.defaultCurrency in ['USD', 'EUR', 'GBP', 'INR', 'AED', 'SGD', 'AUD', 'CAD'])
         && isOptionalString(data, 'coverImageUrl', 512)
         && isBoundedStringList(data.managerIds, 10)
         && isBoundedStringList(data.tenantIds, 10)
         && isBoundedStringList(data.tenantEmails, 10)
         && isBoundedStringList(data.participantIds, 22)
         && data.ownerId in data.participantIds
+        && (!('verificationStatus' in data) || data.verificationStatus in ['pending_review', 'verified', 'changes_requested', 'suspended'])
+        && isOptionalString(data, 'verificationNote', 1200)
+        && isOptionalString(data, 'verifiedByUid', 128)
+        && isOptionalString(data, 'verifiedByName', 120)
+        && isOptionalString(data, 'verifiedAt', 64)
+        && (!('verificationChecklist' in data) || (
+          data.verificationChecklist is map
+          && data.verificationChecklist.keys().hasOnly(['addressVerified', 'ownershipVerified', 'photosBaselineChecked', 'tenantRosterChecked'])
+          && (!('addressVerified' in data.verificationChecklist) || data.verificationChecklist.addressVerified is bool)
+          && (!('ownershipVerified' in data.verificationChecklist) || data.verificationChecklist.ownershipVerified is bool)
+          && (!('photosBaselineChecked' in data.verificationChecklist) || data.verificationChecklist.photosBaselineChecked is bool)
+          && (!('tenantRosterChecked' in data.verificationChecklist) || data.verificationChecklist.tenantRosterChecked is bool)
+        ))
         && data.isDemo is bool
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -531,7 +547,7 @@ service cloud.firestore {
 
     function isValidSupportCase(data, caseId) {
       return data.keys().hasAll(['id', 'caseNumber', 'userId', 'userName', 'userEmail', 'contactNumber', 'preferredChannel', 'category', 'detectedLanguage', 'subject', 'description', 'status', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['id', 'caseNumber', 'userId', 'userName', 'userEmail', 'contactNumber', 'preferredChannel', 'category', 'detectedLanguage', 'subject', 'description', 'aiSummary', 'status', 'isDemo', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'caseNumber', 'userId', 'userName', 'userEmail', 'contactNumber', 'preferredChannel', 'category', 'detectedLanguage', 'subject', 'description', 'aiSummary', 'status', 'adminResolutionNote', 'resolvedByName', 'isDemo', 'createdAt', 'updatedAt'])
         && data.id == caseId
         && isValidId(data.id)
         && data.caseNumber is string && data.caseNumber.size() >= 4 && data.caseNumber.size() <= 40 && data.caseNumber.matches('^CASE-[0-9]{4}-[A-Z0-9]{4,8}$')
@@ -546,6 +562,8 @@ service cloud.firestore {
         && data.description is string && data.description.size() >= 5 && data.description.size() <= 2000
         && isOptionalString(data, 'aiSummary', 600)
         && data.status in ['open', 'in_progress', 'resolved']
+        && isOptionalString(data, 'adminResolutionNote', 1500)
+        && isOptionalString(data, 'resolvedByName', 120)
         && (!('isDemo' in data) || data.isDemo is bool)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -628,6 +646,12 @@ service cloud.firestore {
         && isValidId(propertyId)
         && isValidProperty(incoming(), propertyId)
         && incoming().ownerId == request.auth.uid
+        && (!('verificationStatus' in incoming()) || incoming().verificationStatus == 'pending_review' || isAdmin())
+        && (!('verifiedByUid' in incoming()) || isAdmin())
+        && (!('verifiedByName' in incoming()) || isAdmin())
+        && (!('verifiedAt' in incoming()) || isAdmin())
+        && (!('verificationNote' in incoming()) || isAdmin())
+        && (!('verificationChecklist' in incoming()) || isAdmin())
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isVerified()
@@ -1274,6 +1298,8 @@ service cloud.firestore {
         && isValidSupportCase(incoming(), caseId)
         && incoming().userId == request.auth.uid
         && incoming().status == 'open'
+        && !('adminResolutionNote' in incoming())
+        && !('resolvedByName' in incoming())
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isVerified()

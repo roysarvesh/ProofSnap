@@ -1,7 +1,11 @@
 import crypto from 'node:crypto';
 import express from 'express';
 import { z } from 'zod';
-import { requireAuthOrDemo } from '../security/authMiddleware';
+import {
+  canAccessWorkspaceProperty,
+  isWorkspaceStoreUser,
+  requireAuthOrDemo,
+} from '../security/authMiddleware';
 import {
   ensureDemoDatasetLoaded,
   persistDemoStore,
@@ -189,20 +193,20 @@ export function registerRentPayoutRoutes(router: express.Router): void {
   // PAYOUT ACCOUNTS (UPI ID + MASKED BANK ACCOUNT FOR TENANT & OWNER)
   // ------------------------------------------------------------------
   router.get('/v1/payout-accounts', requireAuthOrDemo, async (req, res) => {
-    if (!req.authUser?.isDemo) {
-      res.status(403).json({ error: 'Demo session required for demo payout store.' });
+    if (!isWorkspaceStoreUser(req.authUser)) {
+      res.status(403).json({ error: 'Demo or Admin session required for payout store.' });
       return;
     }
     const state = await ensureDemoDatasetLoaded();
     const allowedPropIds = new Set(
-      state.properties.filter((p) => p.participantIds.includes(req.authUser!.uid)).map((p) => p.id),
+      state.properties.filter((p) => canAccessWorkspaceProperty(p, req.authUser)).map((p) => p.id),
     );
     res.json(state.payoutAccounts.filter((a) => allowedPropIds.has(a.propertyId)));
   });
 
   router.post('/v1/payout-accounts', requireAuthOrDemo, async (req, res) => {
-    if (!req.authUser?.isDemo) {
-      res.status(403).json({ error: 'Demo session required for demo payout store.' });
+    if (!isWorkspaceStoreUser(req.authUser)) {
+      res.status(403).json({ error: 'Demo or Admin session required for payout store.' });
       return;
     }
     const parsed = PayoutAccountUpsertSchema.safeParse(req.body);
@@ -215,7 +219,7 @@ export function registerRentPayoutRoutes(router: express.Router): void {
 
     const state = await ensureDemoDatasetLoaded();
     const property = state.properties.find((p) => p.id === parsed.data.propertyId);
-    if (!property || !property.participantIds.includes(req.authUser.uid)) {
+    if (!property || !canAccessWorkspaceProperty(property, req.authUser)) {
       res.status(403).json({ error: 'Access denied for this property.' });
       return;
     }
@@ -303,20 +307,20 @@ export function registerRentPayoutRoutes(router: express.Router): void {
   // RENT PAYMENTS & OWNER-TO-TENANT MONEY RETURNS LEDGER
   // ------------------------------------------------------------------
   router.get('/v1/rent/transactions', requireAuthOrDemo, async (req, res) => {
-    if (!req.authUser?.isDemo) {
-      res.status(403).json({ error: 'Demo session required for demo rent store.' });
+    if (!isWorkspaceStoreUser(req.authUser)) {
+      res.status(403).json({ error: 'Demo or Admin session required for rent store.' });
       return;
     }
     const state = await ensureDemoDatasetLoaded();
     const allowedPropIds = new Set(
-      state.properties.filter((p) => p.participantIds.includes(req.authUser!.uid)).map((p) => p.id),
+      state.properties.filter((p) => canAccessWorkspaceProperty(p, req.authUser)).map((p) => p.id),
     );
     res.json(state.rentTransactions.filter((t) => allowedPropIds.has(t.propertyId)));
   });
 
   router.post('/v1/rent/transactions', requireAuthOrDemo, async (req, res) => {
-    if (!req.authUser?.isDemo) {
-      res.status(403).json({ error: 'Demo session required for demo rent store.' });
+    if (!isWorkspaceStoreUser(req.authUser)) {
+      res.status(403).json({ error: 'Demo or Admin session required for rent store.' });
       return;
     }
     const parsed = CreateRentTxSchema.safeParse(req.body);
@@ -329,7 +333,7 @@ export function registerRentPayoutRoutes(router: express.Router): void {
 
     const state = await ensureDemoDatasetLoaded();
     const property = state.properties.find((p) => p.id === parsed.data.propertyId);
-    if (!property || !property.participantIds.includes(req.authUser.uid)) {
+    if (!property || !canAccessWorkspaceProperty(property, req.authUser)) {
       res.status(403).json({ error: 'Access denied for this property.' });
       return;
     }
@@ -450,8 +454,8 @@ export function registerRentPayoutRoutes(router: express.Router): void {
 
   // Record tenant payment against a due/overdue rent transaction
   router.post('/v1/rent/transactions/:txId/pay', requireAuthOrDemo, async (req, res) => {
-    if (!req.authUser?.isDemo) {
-      res.status(403).json({ error: 'Demo session required for demo rent store.' });
+    if (!isWorkspaceStoreUser(req.authUser)) {
+      res.status(403).json({ error: 'Demo or Admin session required for rent store.' });
       return;
     }
     const parsed = PayRentTxSchema.safeParse(req.body);
@@ -469,7 +473,7 @@ export function registerRentPayoutRoutes(router: express.Router): void {
       return;
     }
     const property = state.properties.find((p) => p.id === tx.propertyId);
-    if (!property || !property.participantIds.includes(req.authUser.uid)) {
+    if (!property || !canAccessWorkspaceProperty(property, req.authUser)) {
       res.status(403).json({ error: 'Access denied for this rent transaction.' });
       return;
     }
@@ -531,8 +535,8 @@ export function registerRentPayoutRoutes(router: express.Router): void {
 
   // Verify received rent (Owner) OR acknowledge received refund (Tenant)
   router.post('/v1/rent/transactions/:txId/verify', requireAuthOrDemo, async (req, res) => {
-    if (!req.authUser?.isDemo) {
-      res.status(403).json({ error: 'Demo session required for demo rent store.' });
+    if (!isWorkspaceStoreUser(req.authUser)) {
+      res.status(403).json({ error: 'Demo or Admin session required for rent store.' });
       return;
     }
     const state = await ensureDemoDatasetLoaded();
@@ -542,7 +546,7 @@ export function registerRentPayoutRoutes(router: express.Router): void {
       return;
     }
     const property = state.properties.find((p) => p.id === tx.propertyId);
-    if (!property || !property.participantIds.includes(req.authUser.uid)) {
+    if (!property || !canAccessWorkspaceProperty(property, req.authUser)) {
       res.status(403).json({ error: 'Access denied for this rent transaction.' });
       return;
     }
