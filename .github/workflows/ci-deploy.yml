@@ -6,6 +6,9 @@ on:
     tags: ['v*']
   pull_request:
     branches: [main, master]
+  schedule:
+    - cron: '0 */6 * * *'
+  workflow_dispatch:
 
 jobs:
   verify-build-and-artifacts:

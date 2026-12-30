@@ -4,9 +4,11 @@ import { requireAuthOrDemo } from '../security/authMiddleware';
 import {
   applyChiefUpgradeProposal,
   dispatchSwarmForScenario,
+  executeChiefCampaignTick,
   getSwarmOverview,
   runChiefEvolutionCycle,
   submitScenarioRating,
+  updateChiefCampaign,
 } from '../swarm/agentSwarmEngine';
 
 const ScenarioEnum = z.enum([
@@ -36,6 +38,17 @@ const ChiefEvolveSchema = z.object({
 
 const ApplyUpgradeSchema = z.object({
   upgradeId: z.string().trim().min(3).max(80),
+});
+
+const UpdateCampaignSchema = z.object({
+  enabled: z.boolean().optional(),
+  endAt: z
+    .string()
+    .refine((v) => !Number.isNaN(Date.parse(v)), { message: 'Provide a valid ISO campaign end date.' })
+    .optional(),
+  cadenceMinutes: z.number().int().min(15).max(1440).optional(),
+  autoApplyUpgrades: z.boolean().optional(),
+  campaignName: z.string().trim().min(3).max(140).optional(),
 });
 
 export function registerSwarmRoutes(router: express.Router): void {
@@ -140,6 +153,41 @@ export function registerSwarmRoutes(router: express.Router): void {
     } catch (err) {
       res.status(404).json({
         error: err instanceof Error ? err.message : 'Unable to apply Chief upgrade.',
+      });
+    }
+  });
+
+  // Update Chief autonomous upgrade campaign schedule (active through Dec 30, 2026)
+  router.put('/v1/swarm/campaign', requireAuthOrDemo, async (req, res) => {
+    const parsed = UpdateCampaignSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      res.status(400).json({
+        error: parsed.error.issues[0]?.message || 'Invalid campaign update payload.',
+      });
+      return;
+    }
+    try {
+      const result = await updateChiefCampaign(parsed.data);
+      res.json(result);
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Unable to update Chief upgrade campaign.',
+      });
+    }
+  });
+
+  // Trigger an immediate Chief autonomous campaign cycle (generate + auto-apply if enabled)
+  router.post('/v1/swarm/campaign/tick', requireAuthOrDemo, async (req, res) => {
+    try {
+      const result = await executeChiefCampaignTick({
+        force: true,
+        actorUid: req.authUser?.uid || 'chief_autopilot',
+        actorName: req.authUser?.name || 'Chief Autopilot',
+      });
+      res.json(result);
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Chief campaign tick failed.',
       });
     }
   });

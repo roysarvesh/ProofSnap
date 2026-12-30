@@ -6,6 +6,7 @@ import type {
   AuditLog,
   BankAccountType,
   CaptureMethod,
+  ChiefUpgradeCampaign,
   ChiefUpgradeProposal,
   Comment,
   DemoAccountInfo,
@@ -1399,11 +1400,45 @@ export async function applyChiefUpgradeApi(
   return data;
 }
 
+export async function updateChiefCampaignApi(params: {
+  enabled?: boolean;
+  endAt?: string;
+  cadenceMinutes?: number;
+  autoApplyUpgrades?: boolean;
+}): Promise<{ campaign: ChiefUpgradeCampaign; overview: SwarmOverviewResponse }> {
+  const headers = await getAuthHeaders();
+  const res = await fetch('/api/v1/swarm/campaign', {
+    method: 'PUT',
+    headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify(params),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Unable to update Chief upgrade campaign.');
+  return data;
+}
+
+export async function triggerChiefCampaignTickApi(): Promise<{
+  ran: boolean;
+  reason: string;
+  proposal?: ChiefUpgradeProposal;
+  overview: SwarmOverviewResponse;
+}> {
+  const headers = await getAuthHeaders();
+  const res = await fetch('/api/v1/swarm/campaign/tick', {
+    method: 'POST',
+    headers,
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Unable to run Chief campaign cycle.');
+  return data;
+}
+
 export type {
   AgentRun,
   AgenticCfoBriefing,
   CashflowProjectionBucket,
   CfoSubAgentReport,
+  ChiefUpgradeCampaign,
   ChiefUpgradeProposal,
   CurrencyExposureRow,
   StripeProductRecommendation,

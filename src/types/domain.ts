@@ -1634,6 +1634,21 @@ export interface SwarmDispatchResult {
   deliverables: SwarmAgentDeliverable[];
 }
 
+export interface ChiefUpgradeCampaign {
+  campaignName: string;
+  enabled: boolean;
+  status: 'running' | 'paused' | 'completed';
+  startedAt: string;
+  endAt: string;
+  cadenceMinutes: number;
+  autoApplyUpgrades: boolean;
+  cyclesCompleted: number;
+  lastCycleAt?: string;
+  nextScheduledRunAt?: string;
+  lastTargetScenario?: ProductScenarioId;
+  lastAppliedVersion?: string;
+}
+
 export interface SwarmOverviewResponse {
   releaseVersion: string;
   agents: SwarmAgentProfile[];
@@ -1642,6 +1657,7 @@ export interface SwarmOverviewResponse {
   activePolicies: AdaptivePolicyConfig;
   upgradeHistory: ChiefUpgradeProposal[];
   recentDispatches: SwarmDispatchResult[];
+  campaign: ChiefUpgradeCampaign;
   stats: {
     totalAgents: number;
     totalRatings: number;
@@ -1651,6 +1667,7 @@ export interface SwarmOverviewResponse {
     geminiConfigured: boolean;
   };
 }
+
 
 
 

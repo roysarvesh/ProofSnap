@@ -9,6 +9,7 @@ import {
   computeInsurancePortfolioStats,
   computeRentPortfolioStats,
   type AdaptivePolicyConfig,
+  type ChiefUpgradeCampaign,
   type ChiefUpgradeProposal,
   type ProductScenarioId,
   type ScenarioRatingAggregate,
@@ -94,6 +95,57 @@ interface SwarmPersistedState {
   recentDispatches: SwarmDispatchResult[];
   agentLastRuns: Partial<Record<SwarmAgentId, { at: string; verdict: string; confidence: number; status: 'active' | 'dispatched' | 'upgraded' }>>;
   patchCounter: number;
+  campaign: ChiefUpgradeCampaign;
+}
+
+const DEFAULT_CAMPAIGN_END_AT = '2026-12-30T23:59:59.000Z';
+
+function createDefaultCampaign(): ChiefUpgradeCampaign {
+  const now = new Date();
+  const cadenceMinutes = 360; // Every 6 hours through Dec 30, 2026
+  const endMs = Date.parse(DEFAULT_CAMPAIGN_END_AT);
+  const completed = now.getTime() >= endMs;
+  const nextRunMs = Math.min(endMs, now.getTime() + cadenceMinutes * 60_000);
+  return {
+    campaignName: 'Chief Autonomous Upgrade Campaign (Through Dec 30, 2026)',
+    enabled: !completed,
+    status: completed ? 'completed' : 'running',
+    startedAt: now.toISOString(),
+    endAt: DEFAULT_CAMPAIGN_END_AT,
+    cadenceMinutes,
+    autoApplyUpgrades: true,
+    cyclesCompleted: 0,
+    nextScheduledRunAt: completed ? undefined : new Date(nextRunMs).toISOString(),
+  };
+}
+
+function normalizeCampaign(c: ChiefUpgradeCampaign): ChiefUpgradeCampaign {
+  const nowMs = Date.now();
+  const endMs = Date.parse(c.endAt);
+  if (Number.isNaN(endMs) || nowMs >= endMs) {
+    return {
+      ...c,
+      enabled: false,
+      status: 'completed',
+      nextScheduledRunAt: undefined,
+    };
+  }
+  if (!c.enabled) {
+    return {
+      ...c,
+      status: 'paused',
+    };
+  }
+  const nextMs = c.nextScheduledRunAt ? Date.parse(c.nextScheduledRunAt) : Number.NaN;
+  const validNext =
+    !Number.isNaN(nextMs) && nextMs <= endMs
+      ? new Date(nextMs).toISOString()
+      : new Date(Math.min(endMs, nowMs + c.cadenceMinutes * 60_000)).toISOString();
+  return {
+    ...c,
+    status: 'running',
+    nextScheduledRunAt: validNext,
+  };
 }
 
 const DEFAULT_POLICIES: AdaptivePolicyConfig = {
@@ -230,6 +282,9 @@ function loadSwarmState(): SwarmPersistedState {
         recentDispatches: Array.isArray(parsed.recentDispatches) ? parsed.recentDispatches : [],
         agentLastRuns: parsed.agentLastRuns || {},
         patchCounter: typeof parsed.patchCounter === 'number' ? parsed.patchCounter : 0,
+        campaign: normalizeCampaign(
+          parsed.campaign ? { ...createDefaultCampaign(), ...parsed.campaign } : createDefaultCampaign(),
+        ),
       };
       return cachedSwarmState;
     } catch {
@@ -243,6 +298,7 @@ function loadSwarmState(): SwarmPersistedState {
     recentDispatches: [],
     agentLastRuns: {},
     patchCounter: 0,
+    campaign: createDefaultCampaign(),
   };
   saveSwarmState(cachedSwarmState);
   return cachedSwarmState;
@@ -853,6 +909,7 @@ export async function getSwarmOverview(): Promise<SwarmOverviewResponse> {
       ? Number((allRatings.reduce((s, r) => s + r.rating, 0) / totalRatings).toFixed(2))
       : 4.5;
 
+  state.campaign = normalizeCampaign(state.campaign);
   return {
     releaseVersion: RELEASE_VERSION,
     agents,
@@ -861,6 +918,7 @@ export async function getSwarmOverview(): Promise<SwarmOverviewResponse> {
     activePolicies: { ...state.activePolicies },
     upgradeHistory: state.upgradeHistory.slice(0, 20),
     recentDispatches: state.recentDispatches.slice(0, 12),
+    campaign: { ...state.campaign },
     stats: {
       totalAgents: agents.length,
       totalRatings,
@@ -1129,3 +1187,153 @@ export async function applyChiefUpgradeProposal(input: {
   const overview = await getSwarmOverview();
   return { applied: updatedProposal, overview };
 }
+
+export async function updateChiefCampaign(input: {
+  enabled?: boolean;
+  endAt?: string;
+  cadenceMinutes?: number;
+  autoApplyUpgrades?: boolean;
+  campaignName?: string;
+}): Promise<{ campaign: ChiefUpgradeCampaign; overview: SwarmOverviewResponse }> {
+  const state = loadSwarmState();
+  const nextEndAt = input.endAt ? new Date(input.endAt).toISOString() : state.campaign.endAt;
+  const nextCadence =
+    typeof input.cadenceMinutes === 'number'
+      ? Math.max(15, Math.min(1440, Math.round(input.cadenceMinutes)))
+      : state.campaign.cadenceMinutes;
+  const endMs = Date.parse(nextEndAt);
+  const nowMs = Date.now();
+  const nextScheduledRunAt =
+    endMs > nowMs
+      ? new Date(Math.min(endMs, nowMs + nextCadence * 60_000)).toISOString()
+      : undefined;
+
+  state.campaign = normalizeCampaign({
+    ...state.campaign,
+    campaignName: input.campaignName?.trim() || state.campaign.campaignName,
+    enabled: input.enabled ?? state.campaign.enabled,
+    endAt: nextEndAt,
+    cadenceMinutes: nextCadence,
+    autoApplyUpgrades: input.autoApplyUpgrades ?? state.campaign.autoApplyUpgrades,
+    nextScheduledRunAt,
+  });
+
+  saveSwarmState(state);
+  const overview = await getSwarmOverview();
+  return { campaign: { ...state.campaign }, overview };
+}
+
+let campaignTickInFlight = false;
+
+export async function executeChiefCampaignTick(options?: {
+  force?: boolean;
+  actorUid?: string;
+  actorName?: string;
+}): Promise<{
+  ran: boolean;
+  reason: string;
+  proposal?: ChiefUpgradeProposal;
+  overview: SwarmOverviewResponse;
+}> {
+  const state = loadSwarmState();
+  state.campaign = normalizeCampaign(state.campaign);
+
+  if (state.campaign.status === 'completed') {
+    saveSwarmState(state);
+    return {
+      ran: false,
+      reason: `Campaign completed at ${state.campaign.endAt}.`,
+      overview: await getSwarmOverview(),
+    };
+  }
+  if (!options?.force && !state.campaign.enabled) {
+    return {
+      ran: false,
+      reason: 'Campaign is currently paused.',
+      overview: await getSwarmOverview(),
+    };
+  }
+  if (campaignTickInFlight) {
+    return {
+      ran: false,
+      reason: 'A Chief campaign cycle is already running.',
+      overview: await getSwarmOverview(),
+    };
+  }
+
+  campaignTickInFlight = true;
+  try {
+    // Rotate cleanly across lowest-rated scenarios so repeated cycles upgrade the entire product
+    const currentOverview = await getSwarmOverview();
+    const sorted = [...currentOverview.scenarioRatings].sort((a, b) => a.averageRating - b.averageRating);
+    const chosen =
+      sorted.find((s) => s.scenario !== state.campaign.lastTargetScenario) || sorted[0];
+
+    const evolved = await runChiefEvolutionCycle({ targetScenario: chosen?.scenario });
+    let finalProposal = evolved.proposal;
+
+    if (state.campaign.autoApplyUpgrades) {
+      const applied = await applyChiefUpgradeProposal({
+        upgradeId: evolved.proposal.id,
+        actorUid: options?.actorUid || 'chief_autopilot',
+        actorName: options?.actorName || 'Chief Autopilot (Dec 30 Campaign)',
+        actorRole: 'admin',
+      });
+      finalProposal = applied.applied;
+    }
+
+    const updatedState = loadSwarmState();
+    const nowMs = Date.now();
+    const endMs = Date.parse(updatedState.campaign.endAt);
+    updatedState.campaign = normalizeCampaign({
+      ...updatedState.campaign,
+      cyclesCompleted: updatedState.campaign.cyclesCompleted + 1,
+      lastCycleAt: new Date(nowMs).toISOString(),
+      lastTargetScenario: finalProposal.targetScenario,
+      lastAppliedVersion: finalProposal.versionTag,
+      nextScheduledRunAt:
+        nowMs < endMs
+          ? new Date(Math.min(endMs, nowMs + updatedState.campaign.cadenceMinutes * 60_000)).toISOString()
+          : undefined,
+    });
+    saveSwarmState(updatedState);
+
+    return {
+      ran: true,
+      reason: `Completed autonomous cycle #${updatedState.campaign.cyclesCompleted} (${finalProposal.versionTag} for ${finalProposal.targetScenarioLabel}).`,
+      proposal: finalProposal,
+      overview: await getSwarmOverview(),
+    };
+  } finally {
+    campaignTickInFlight = false;
+  }
+}
+
+let schedulerInterval: ReturnType<typeof setInterval> | null = null;
+
+export function startChiefCampaignScheduler(): void {
+  if (schedulerInterval || process.env.VITEST) return;
+  // Lightweight 60-second check; executes Chief upgrade cycle whenever nextScheduledRunAt is reached before Dec 30, 2026
+  schedulerInterval = setInterval(() => {
+    const state = loadSwarmState();
+    const camp = normalizeCampaign(state.campaign);
+    if (camp.status !== 'running' || !camp.enabled || !camp.nextScheduledRunAt) {
+      if (camp.status !== state.campaign.status) {
+        state.campaign = camp;
+        saveSwarmState(state);
+      }
+      return;
+    }
+    if (Date.now() >= Date.parse(camp.nextScheduledRunAt)) {
+      void executeChiefCampaignTick({
+        force: false,
+        actorUid: 'chief_autopilot',
+        actorName: 'Chief Autopilot Scheduler',
+      }).catch(() => {});
+    }
+  }, 60_000);
+  if (typeof schedulerInterval.unref === 'function') {
+    schedulerInterval.unref();
+  }
+}
+

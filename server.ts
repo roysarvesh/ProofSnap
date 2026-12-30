@@ -4,6 +4,7 @@ import path from 'node:path';
 import { createApiRouter } from './server/api/routes';
 import { processSignedStripeWebhook } from './server/payments/stripeService';
 import { ensureStorageDirectories } from './server/security/evidenceStore';
+import { startChiefCampaignScheduler } from './server/swarm/agentSwarmEngine';
 
 const PORT = Number(process.env.PORT) || 3000;
 const IS_PROD = process.env.NODE_ENV === 'production';
@@ -64,7 +65,8 @@ async function startServer() {
   }
 
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`ProofSnap 2.0 server listening on http://0.0.0.0:${PORT}`);
+    startChiefCampaignScheduler();
+    console.log(`ProofSnap 3.0 server listening on http://0.0.0.0:${PORT}`);
   });
 }
 

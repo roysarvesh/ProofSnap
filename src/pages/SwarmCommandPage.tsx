@@ -1,8 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ArrowUpRight,
+  CalendarClock,
   CheckCircle2,
   Cpu,
+  Pause,
   Play,
   RefreshCw,
   Search,
@@ -25,6 +27,8 @@ import {
   fetchSwarmOverview,
   runChiefEvolutionApi,
   submitScenarioRatingApi,
+  triggerChiefCampaignTickApi,
+  updateChiefCampaignApi,
 } from '../services/apiClient';
 import { formatTimestamp } from '../utils/format';
 
@@ -75,6 +79,9 @@ export const SwarmCommandPage: React.FC<SwarmCommandPageProps> = ({
   const [evolving, setEvolving] = useState(false);
   const [dispatching, setDispatching] = useState(false);
   const [applyingId, setApplyingId] = useState<string | null>(null);
+  const [updatingCampaign, setUpdatingCampaign] = useState(false);
+  const [tickingCampaign, setTickingCampaign] = useState(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const [activeProposal, setActiveProposal] = useState<ChiefUpgradeProposal | null>(null);
   const [activeDispatch, setActiveDispatch] = useState<SwarmDispatchResult | null>(null);
 
@@ -108,6 +115,11 @@ export const SwarmCommandPage: React.FC<SwarmCommandPageProps> = ({
   useEffect(() => {
     void loadOverview();
   }, [loadOverview, profile.uid]);
+
+  useEffect(() => {
+    const id = window.setInterval(() => setNowMs(Date.now()), 30_000);
+    return () => window.clearInterval(id);
+  }, []);
 
   const handleSubmitRating = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -191,6 +203,53 @@ export const SwarmCommandPage: React.FC<SwarmCommandPageProps> = ({
       setError(err instanceof Error ? err.message : 'Unable to apply Chief upgrade.');
     } finally {
       setApplyingId(null);
+    }
+  };
+
+  const handleUpdateCampaign = async (patch: {
+    enabled?: boolean;
+    endAt?: string;
+    cadenceMinutes?: number;
+    autoApplyUpgrades?: boolean;
+  }) => {
+    if (updatingCampaign) return;
+    setUpdatingCampaign(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await updateChiefCampaignApi(patch);
+      setOverview(res.overview);
+      setNotice(
+        `Chief campaign updated: ${res.campaign.status.toUpperCase()} through ${new Date(
+          res.campaign.endAt,
+        ).toLocaleDateString()} (every ${res.campaign.cadenceMinutes}m).`,
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to update Chief campaign.');
+    } finally {
+      setUpdatingCampaign(false);
+    }
+  };
+
+  const handleTriggerCampaignTick = async () => {
+    if (tickingCampaign) return;
+    setTickingCampaign(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await triggerChiefCampaignTickApi();
+      setOverview(res.overview);
+      if (res.proposal) {
+        setActiveProposal(res.proposal);
+      }
+      setNotice(res.reason);
+      if (res.ran) {
+        await onUpgradeApplied?.();
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to run Chief campaign cycle.');
+    } finally {
+      setTickingCampaign(false);
     }
   };
 
@@ -372,6 +431,130 @@ export const SwarmCommandPage: React.FC<SwarmCommandPageProps> = ({
           </p>
         </div>
       </section>
+
+      {/* Chief Autonomous Upgrade Campaign Scheduler (Active through Dec 30, 2026) */}
+      {(() => {
+        const camp = overview.campaign;
+        const remainingMs = Math.max(0, Date.parse(camp.endAt) - nowMs);
+        const remDays = Math.floor(remainingMs / (1000 * 60 * 60 * 24));
+        const remHours = Math.floor((remainingMs / (1000 * 60 * 60)) % 24);
+        const remMins = Math.floor((remainingMs / (1000 * 60)) % 60);
+        const endDateInput = camp.endAt.slice(0, 10);
+
+        return (
+          <section className="bg-[#0C0C0F] text-[#F5F3EE] border border-[#D6B26E]/35 rounded-[14px] p-5 space-y-4">
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div className="space-y-1 min-w-0">
+                <div className="flex flex-wrap items-center gap-2 text-xs font-mono">
+                  <CalendarClock className="w-4 h-4 text-[#D6B26E] shrink-0" />
+                  <span className="text-[#D6B26E] font-semibold uppercase">
+                    Chief Autopilot · {camp.status}
+                  </span>
+                  <span className="text-white/25">·</span>
+                  <span className="text-[#45C494] tabular-nums">
+                    {camp.status === 'completed'
+                      ? 'Campaign Window Completed'
+                      : `${remDays}d ${remHours}h ${remMins}m remaining until ${new Date(
+                          camp.endAt,
+                        ).toLocaleDateString('en-US', {
+                          month: 'short',
+                          day: 'numeric',
+                          year: 'numeric',
+                          timeZone: 'UTC',
+                        })}`}
+                  </span>
+                </div>
+                <h2 className="text-lg font-medium font-editorial text-[#F5F3EE]">
+                  {camp.campaignName}
+                </h2>
+                <p className="text-xs text-[#A3A09A] font-mono tabular-nums">
+                  Cycles Completed: {camp.cyclesCompleted}
+                  {camp.lastAppliedVersion ? ` · Latest: ${camp.lastAppliedVersion}` : ''}
+                  {camp.nextScheduledRunAt
+                    ? ` · Next Auto-Run: ${formatTimestamp(camp.nextScheduledRunAt, isDemoSession)}`
+                    : ''}
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  disabled={tickingCampaign || camp.status === 'completed'}
+                  onClick={() => void handleTriggerCampaignTick()}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-[#070708] bg-[#D6B26E] hover:bg-[#E5C585] disabled:opacity-50 rounded-[9px] whitespace-nowrap cursor-pointer"
+                >
+                  <Zap className="w-3.5 h-3.5" />
+                  <span>{tickingCampaign ? 'Executing Autopilot…' : 'Run Autopilot Cycle Now'}</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={updatingCampaign || camp.status === 'completed'}
+                  onClick={() => void handleUpdateCampaign({ enabled: !camp.enabled })}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-[#F5F3EE] bg-[#181820] border border-white/15 hover:bg-[#22222C] disabled:opacity-50 rounded-[9px] whitespace-nowrap cursor-pointer"
+                >
+                  {camp.enabled ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+                  <span>{camp.enabled ? 'Pause Campaign' : 'Resume Campaign'}</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="pt-3 border-t border-white/10 grid sm:grid-cols-3 gap-3 text-xs">
+              <label className="flex items-center justify-between gap-2 px-3 py-2 rounded-[9px] bg-[#14141A] border border-white/10">
+                <span className="text-[#A3A09A] whitespace-nowrap">Upgrade Until</span>
+                <input
+                  type="date"
+                  value={endDateInput}
+                  disabled={updatingCampaign}
+                  onChange={(e) => {
+                    if (e.target.value) {
+                      void handleUpdateCampaign({
+                        endAt: `${e.target.value}T23:59:59.000Z`,
+                        enabled: true,
+                      });
+                    }
+                  }}
+                  className="bg-transparent font-mono text-[#F5F3EE] text-right focus:outline-none"
+                />
+              </label>
+
+              <label className="flex items-center justify-between gap-2 px-3 py-2 rounded-[9px] bg-[#14141A] border border-white/10">
+                <span className="text-[#A3A09A] whitespace-nowrap">Cadence</span>
+                <select
+                  value={camp.cadenceMinutes}
+                  disabled={updatingCampaign}
+                  onChange={(e) =>
+                    void handleUpdateCampaign({ cadenceMinutes: Number(e.target.value) })
+                  }
+                  className="bg-[#14141A] font-mono text-[#F5F3EE] focus:outline-none cursor-pointer"
+                >
+                  <option value={15}>Every 15 min</option>
+                  <option value={60}>Every 1 hour</option>
+                  <option value={360}>Every 6 hours</option>
+                  <option value={1440}>Every 24 hours</option>
+                </select>
+              </label>
+
+              <button
+                type="button"
+                disabled={updatingCampaign}
+                onClick={() =>
+                  void handleUpdateCampaign({ autoApplyUpgrades: !camp.autoApplyUpgrades })
+                }
+                className="flex items-center justify-between gap-2 px-3 py-2 rounded-[9px] bg-[#14141A] border border-white/10 hover:border-[#D6B26E]/50 transition-colors cursor-pointer"
+              >
+                <span className="text-[#A3A09A] whitespace-nowrap">Auto-Apply Guardrails</span>
+                <span
+                  className={`font-mono font-semibold ${
+                    camp.autoApplyUpgrades ? 'text-[#45C494]' : 'text-[#D6B26E]'
+                  }`}
+                >
+                  {camp.autoApplyUpgrades ? 'ON (LIVE)' : 'REVIEW ONLY'}
+                </span>
+              </button>
+            </div>
+          </section>
+        );
+      })()}
 
       {/* Scenario Rating Matrix + Submit New User Rating */}
       <section className="grid lg:grid-cols-12 gap-6 items-start">
